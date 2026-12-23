@@ -1,0 +1,3 @@
+Three.js r160 (npm three@0.160.0), copyright 2010–2023 three.js authors, MIT. See LICENSE.
+DRACO decoder assets distributed in the npm package, Google Draco project, Apache License 2.0. See LICENSE-DRACO-Apache-2.0.txt and examples/jsm/libs/draco/README.md.
+All library files copied unchanged from the installed package. No encoder is required at runtime.
