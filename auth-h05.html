@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PARAMED REVENGE | H0.5</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e9edf5;color:#152139;font:14px/1.5 Arial,sans-serif}header{background:#152139;color:white;padding:16px 24px;border-bottom:3px solid #f6d46b;display:flex;align-items:center;justify-content:space-between;gap:10px}header strong{font-size:21px;font-style:italic}header b{color:#f6d46b}header small{color:#c5d2e5}main{max-width:1080px;margin:auto;padding:24px}h1{font-size:26px;line-height:1.2;margin:0 0 8px}h2{font-size:19px;margin:0 0 10px}p{margin:0 0 12px;color:#52657a}.card{background:white;border:1px solid #d2dbe8;border-radius:10px;padding:20px;margin:0 0 16px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}label{display:block;font-weight:700;margin-bottom:6px}input,select{padding:11px;border:1px solid #b7c4d5;border-radius:7px;background:white;color:#152139;font:inherit;min-width:0}#endpoint{flex:1 1 280px}button{background:#f6d46b;border:1px solid #d7bd64;border-radius:7px;color:#152139;font-weight:700;padding:11px 16px;cursor:pointer}button.secondary{background:#fff;border-color:#c8d2df}button:disabled{opacity:.5;cursor:default}#status{margin-top:10px;color:#40536a}#status.error{color:#a72727}iframe{display:block;width:100%;height:360px;border:0;border-radius:8px;background:white}.login-card{max-width:510px;margin:16px auto}.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}.stat{background:white;border:1px solid #d2dbe8;border-radius:8px;padding:16px}.stat strong{display:block;font-size:24px;overflow-wrap:anywhere}.stat small{color:#52657a}.headrow{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.tag{display:inline-block;background:#e6edf5;padding:4px 9px;border-radius:5px;font-size:12px;font-weight:bold}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:12px}.material{border:1px solid #d2dbe8;border-radius:8px;padding:16px;background:#fff;min-width:0}.material h3{margin:7px 0;font-size:16px;overflow-wrap:anywhere}.muted{color:#52657a;font-size:12px}#search{flex:1 1 200px}#category{flex:1 1 150px}[hidden]{display:none!important}@media(max-width:600px){main{padding:12px}header{padding:12px}header strong{font-size:16px}.stats{grid-template-columns:1fr}.card{padding:14px}}
+</style></head>
+<body>
+<header><strong>PARAMED <b>REVENGE</b></strong><small>GitHub Edition · H0.5</small></header>
+<main>
+<h1>Authentication &amp; Database Integration</h1><p>Login akun yang sudah ada dan lihat katalog materi dari Google.</p>
+<section class="card" id="connectCard">
+<label for="endpoint">URL deployment H0.5 dari project PARAMED Google</label>
+<div class="row"><input type="url" id="endpoint" placeholder="https://script.google.com/macros/s/.../exec"><button id="connect">Hubungkan</button></div>
+<p id="status" role="status">Belum terhubung.</p>
+</section>
+<section class="card login-card" id="loginCard" hidden><iframe id="bridge" title="Login PARAMED Google" referrerpolicy="no-referrer"></iframe></section>
+<section id="dashboard" hidden>
+<div class="card headrow"><div><h2 id="name"></h2><p id="profile"></p><span class="tag" id="role"></span></div><div class="row"><button id="refresh" class="secondary">Segarkan data</button><button id="logout">Keluar</button></div></div>
+<div class="stats"><div class="stat"><small>Materi dapat diakses</small><strong id="count">0</strong></div><div class="stat"><small>Kategori</small><strong id="cats">0</strong></div><div class="stat"><small>Hak edit materi</small><strong id="edits">0</strong></div></div>
+<section class="card"><h2>Learning Material</h2><p>Daftar dari database Google. Viewer 3D akan diintegrasikan pada tahap berikutnya.</p><div class="row" style="margin-bottom:14px"><input type="search" id="search" placeholder="Cari materi..."><select id="category" aria-label="Kategori"><option value="">Semua kategori</option></select></div><div class="grid" id="materials"></div><p id="empty" hidden>Tidak ada materi yang sesuai.</p></section>
+</section>
+</main>
+<script>
+'use strict';
+const ORIGIN='https://paramedrevenge.github.io',$=id=>document.getElementById(id);
+const frame=$('bridge'),status=$('status');
+let nonce='',peer=null,peerOrigin='',timer=null,connected=false,signedIn=false,busy=false,materials=[];
+function show(s,error=false){status.textContent=s;status.classList.toggle('error',error);}
+function rand(n){return Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(16).padStart(2,'0')).join('');}
+function device(){
+ const k='paramed.github.dm.h05';let key=localStorage.getItem(k);
+ if(!/^[a-f0-9]{64}$/.test(key||'')){key=rand(32);localStorage.setItem(k,key);}
+ if(localStorage.getItem(k)!==key)throw Error('Penyimpanan browser tidak tersedia');
+ const ua=navigator.userAgent,os=['Android','iPhone','iPad','Windows','Macintosh','Linux'].find(x=>ua.includes(x))||'Browser';
+ const browser=['SamsungBrowser','Edg','OPR','Firefox','Chrome','Safari'].find(x=>ua.includes(x))||'Browser';
+ return {key,label:'GitHub • '+os+' • '+browser};
+}
+function trusted(origin){try{const u=new URL(origin);return u.protocol==='https:'&&!u.port&&(u.hostname==='script.googleusercontent.com'||u.hostname.endsWith('.script.googleusercontent.com')||u.hostname.endsWith('-script.googleusercontent.com'));}catch{return false;}}
+function fromFrame(source){
+ try{let w=source;for(let i=0;i<8&&w&&w!==window;i++){if(w===frame.contentWindow)return true;const parent=w.parent;if(parent===w)return false;w=parent;}}catch{}return false;
+}
+function send(type,extra={}){if(peer)peer.postMessage({type,nonce,...extra},peerOrigin);}
+function buttons(){ $('connect').disabled=busy||signedIn;$('endpoint').disabled=busy||signedIn;$('refresh').disabled=busy;$('logout').disabled=busy; }
+function clearConnection(){clearTimeout(timer);nonce='';peer=null;peerOrigin='';connected=false;signedIn=false;busy=false;frame.src='about:blank';$('loginCard').hidden=true;$('dashboard').hidden=true;materials=[];buttons();}
+$('connect').onclick=()=>{
+ if(location.origin!==ORIGIN){show('Buka halaman melalui GitHub Pages PARAMED.',true);return;}
+ const url=$('endpoint').value.trim();
+ if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)){show('Gunakan URL /exec deployment H0.5 yang benar.',true);return;}
+ try{device();}catch{show('Aktifkan penyimpanan situs di browser biasa.',true);return;}
+ clearConnection();nonce=rand(16);busy=true;buttons();$('loginCard').hidden=false;
+ show('Menghubungkan Google...');frame.src=url+'?paramed_bridge=h05';
+ timer=setTimeout(()=>{clearConnection();show('Koneksi H0.5 belum merespons. Periksa deployment dan akses.',true);},45000);
+};
+function render(){
+ const q=$('search').value.toLowerCase().trim(),c=$('category').value;
+ const rows=materials.filter(m=>(!c||m.category===c)&&[m.name,m.contentId,m.category].join(' ').toLowerCase().includes(q));
+ const root=$('materials');root.replaceChildren();$('empty').hidden=rows.length!==0;
+ rows.forEach(m=>{const el=document.createElement('article');el.className='material';const id=document.createElement('div');id.className='muted';id.textContent=m.contentId;const h=document.createElement('h3');h.textContent=m.name;const cat=document.createElement('p');cat.textContent=m.category||'Tanpa kategori';const tag=document.createElement('span');tag.className='tag';tag.textContent=m.permission==='EDIT'?'Dapat edit':'Dapat melihat';el.append(id,h,cat,tag);root.append(el);});
+}
+function authenticated(data){
+ const u=data&&data.user;if(!u||!Array.isArray(data.content))return;
+ signedIn=true;materials=data.content.filter(m=>m&&['VIEW','EDIT'].includes(m.permission));
+ $('name').textContent=u.name||u.username;$('profile').textContent=[u.username,u.site,u.department,u.jobPosition].filter(Boolean).join(' · ');
+ $('role').textContent=u.role==='USER'?'READER (USER)':u.role;
+ const cats=[...new Set(materials.map(m=>m.category).filter(Boolean))].sort();
+ $('count').textContent=materials.length;$('cats').textContent=cats.length;$('edits').textContent=materials.filter(m=>m.permission==='EDIT').length;
+ const sel=$('category'),old=sel.value;sel.replaceChildren(new Option('Semua kategori',''));cats.forEach(c=>sel.append(new Option(c,c)));if(cats.includes(old))sel.value=old;
+ $('loginCard').hidden=true;$('dashboard').hidden=false;show('Terhubung · Data akun dan materi dari Google.');render();buttons();
+}
+window.addEventListener('message',e=>{
+ if(!nonce||!e.data||!trusted(e.origin)||!fromFrame(e.source))return;
+ const d=e.data;
+ if(d.type==='H05_READY'&&d.version==='H0.5'&&!peer){
+  peer=e.source;peerOrigin=e.origin;try{send('H05_HELLO',{device:device()});}catch{clearConnection();show('Penyimpanan browser tidak tersedia.',true);}return;
+ }
+ if(e.source!==peer||e.origin!==peerOrigin||d.nonce!==nonce)return;
+ if(d.type==='H05_CONNECTED'){clearTimeout(timer);connected=true;busy=false;show('Koneksi berhasil. Silakan login.');buttons();}
+ if(!connected)return;
+ if(d.type==='H05_BUSY'){busy=d.busy===true;buttons();}
+ else if(d.type==='H05_AUTHENTICATED')authenticated(d.data);
+ else if(d.type==='H05_LOGIN_FAILED'){show('Login belum berhasil. Periksa pesan pada form.',true);}
+ else if(d.type==='H05_LOGGED_OUT'){signedIn=false;materials=[];$('materials').replaceChildren();$('name').textContent='';$('profile').textContent='';$('role').textContent='';$('dashboard').hidden=true;$('loginCard').hidden=false;show('Sesi ditutup atau berakhir. Silakan masuk kembali.');buttons();}
+ else if(d.type==='H05_ERROR')show('Permintaan belum berhasil. Coba ulang.',true);
+});
+$('refresh').onclick=()=>{if(signedIn&&!busy){busy=true;buttons();send('H05_REFRESH');}};
+$('logout').onclick=()=>{if(signedIn&&!busy){busy=true;buttons();send('H05_LOGOUT');}};
+$('search').oninput=render;$('category').onchange=render;
+</script></body></html>
