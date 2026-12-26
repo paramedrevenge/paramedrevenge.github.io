@@ -10021,7 +10021,7 @@
 #arLaunch button,#paramedXRPanel button{min-height:42px;padding:8px 12px;border:1px solid #63818e;border-radius:8px;background:#153348;color:#eef7ff;font:inherit;touch-action:manipulation}#arLaunch button:disabled{opacity:.45}.in-paramed-xr #arLaunch{display:none}
 #arLaunch .ar-load-progress{display:grid;gap:8px;width:min(100%,320px);margin:6px 0}
 #arLaunch .ar-load-progress[hidden]{display:none}
-#arLaunch .ar-load-progress span{font-size:13px;color:#cbdce8;font-weight:600}
+#arLaunch .ar-load-progress span{font-size:clamp(22px,6vw,30px);font-variant-numeric:tabular-nums;line-height:1.1;color:#ffd463;font-weight:700}
 #arLaunch .ar-load-progress progress{display:block;width:100%;height:12px;accent-color:#ffd463}
 #arLaunch [role="status"][data-error="true"]{color:#ffbdb1}
 
@@ -19905,14 +19905,16 @@ async function initARCompanion(){
  finishInitialLoading();
  const bar=document.createElement('main');bar.id='arLaunch';
  bar.setAttribute('aria-label', 'Persiapan viewer AR');
- bar.innerHTML='<strong>PARAMED · AR</strong><div class="ar-load-progress"><span id="arLoadStep">Tahap 1 dari 3</span><progress aria-label="Persiapan AR" aria-describedby="arLoadStep arLoadStatus"></progress></div><p id="arLoadStatus" role="status">Menghubungkan ke portal dan menunggu model…</p><button id="arStart" disabled>Mulai AR</button><button id="arClose">Tutup</button><p class="arNote">Pengaturan mengikuti konfigurasi yang sudah disimpan di portal. Untuk memulai sesi baru, buka kembali model dari portal.</p>';
+ bar.innerHTML='<strong>PARAMED · AR</strong><div class="ar-load-progress"><span id="arLoadPercent" aria-hidden="true">0%</span><progress id="arLoadBar" max="100" value="0" aria-label="Persiapan AR" aria-describedby="arLoadStatus"></progress></div><p id="arLoadStatus" role="status">Menghubungkan ke portal dan menunggu model…</p><button id="arStart" disabled>Mulai AR</button><button id="arClose">Tutup</button><p class="arNote">Pengaturan mengikuti konfigurasi yang sudah disimpan di portal. Untuk memulai sesi baru, buka kembali model dari portal.</p>';
  document.body.appendChild(bar);
  const progress = bar.querySelector('.ar-load-progress');
- const step = bar.querySelector('#arLoadStep');
+ const progressBar = bar.querySelector('#arLoadBar');
+ const percentLabel = bar.querySelector('#arLoadPercent');
  const statusLine = bar.querySelector('#arLoadStatus');
  const status = message => { statusLine.textContent = message; };
- const loadingStage = (number, message) => {
-  step.textContent = 'Tahap ' + number + ' dari 3';
+ const loadingStage = (percent, message) => {
+  progressBar.value = percent;
+  percentLabel.textContent = percent + '%';
   status(message);
  };
  const finishLoading = (message, error = false) => {
@@ -20098,7 +20100,12 @@ async function initARCompanion(){
     paused = false;
     reconnect.hidden = true;
     $('arStart').disabled = !canStartXR;
-    status(canStartXR ? 'Akses kembali aktif. Tekan Mulai AR untuk melanjutkan dengan model yang sama.' : 'Akses kembali aktif. Model sedang disiapkan.');
+    if (canStartXR) {
+     progress.hidden = false;
+     loadingStage(100, 'Akses kembali aktif. Tekan Mulai AR untuk melanjutkan dengan model yang sama.');
+    } else {
+     status('Akses kembali aktif. Model sedang disiapkan.');
+    }
    }
    updateAccessNotice();
    return;
@@ -20122,27 +20129,27 @@ async function initARCompanion(){
    bindCentralViewerEvents();showView('centralViewerView');document.body.classList.add('central-viewer-open');
    const v=state.centralViewer;v.contentId=d.contentId;v.data=d.bootstrap;v.data.canEdit=false;v.data.permission='VIEW';v.autoRotate=false;v.activeFeature='F01';
    applyCentralViewerHeader(v.data);renderCentralComponentList();renderCentralFeatureConfiguration();renderCentralProcedures();
-   loadingStage(2, 'Model diterima. Sedang menyiapkan tampilan 3D…');
+   loadingStage(60, 'Model diterima. Memeriksa data model…');
    const mpModelHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',d.model)),n=>n.toString(16).padStart(2,'0')).join('');
+   if (revoked) return;
+   loadingStage(75, 'Data model siap. Sedang menyiapkan tampilan 3D…');
    await initializeCentralThreeViewer(d.model);d.model=null;
    if(revoked){disposeCentralViewer();return;}
    v.ready=true;v.loading=false;v.controls.autoRotate=false;
    v.arCanonicalBounds=new v.modules.THREE.Box3().setFromObject(v.model);
    cancelAnimationFrame(v.animationFrame);v.animationFrame=0;
    $('centralViewerLoading').classList.add('is-hidden');setActiveCentralFeature('F01');
-   loadingStage(3, 'Tampilan 3D siap. Memeriksa dukungan AR pada perangkat…');
+   loadingStage(90, 'Tampilan 3D siap. Memeriksa dukungan AR pada perangkat…');
    const supported=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar');
    if(revoked)return;
    canStartXR = supported;
    $('arStart').disabled = !supported || paused;
    if (paused) {
     finishLoading('AR dijeda. Periksa ulang akses untuk melanjutkan.');
+   } else if (supported) {
+    loadingStage(100, 'Model siap. Tekan Mulai AR, lalu Letakkan di sini.');
    } else {
-    finishLoading(
-     supported ? 'Model siap. Tekan Mulai AR, lalu Letakkan di sini.' :
-      'Perangkat atau browser ini belum mendukung WebXR AR.',
-     !supported
-    );
+    finishLoading('Perangkat atau browser ini belum mendukung WebXR AR.', true);
    }
    $('arStart').onclick=startParamedXR;
    try {
@@ -20163,6 +20170,7 @@ async function initARCompanion(){
  readyTimer=setInterval(()=>send('PARAMED_AR_READY'),1000);
  deadline=setTimeout(()=>revoke('Koneksi portal belum tersambung. Buka AR kembali dari portal.'),180000);
  send('PARAMED_AR_READY');
+ loadingStage(10, 'Menunggu portal menyiapkan dan mengirim model…');
 }
 
 // AR LIGHTING R2: world-up illumination independent of model origin, scale and placement.
