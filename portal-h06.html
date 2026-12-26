@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>PARAMED REVENGE | GitHub Edition</title>
+<style>
+:root{--navy:#152139;--gold:#f6d46b;--bg:#e9edf5;--ink:#152b40;--line:#d2dbe8;--side:210px;--head:70px}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font:14px/1.5 Arial,sans-serif;background:var(--bg);color:var(--ink)}[hidden]{display:none!important}
+button,input,select{font:inherit}button{cursor:pointer}button:disabled{cursor:default;opacity:.6}.brand{font:italic 900 23px/1.1 Arial;color:#fff;letter-spacing:-.3px}.brand b{color:var(--gold)}.brand small{display:block;color:#d7e1f1;font:11px/1.4 Arial;margin-top:4px}
+header{position:sticky;top:0;z-index:5;min-height:var(--head);background:var(--navy);border-bottom:2px solid var(--gold);padding:12px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.header-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:white}.btn{border:1px solid #c4cedc;background:#fff;color:var(--ink);border-radius:7px;padding:9px 13px;font-weight:700}.btn.primary{background:var(--gold);border-color:#dbbb4f}.btn:focus-visible,.nav button:focus-visible{outline:3px solid #4385e0;outline-offset:2px}
+aside{position:fixed;top:var(--head);left:0;bottom:0;width:var(--side);background:var(--navy);padding:16px 12px;color:#fff;overflow:auto}.nav{display:grid;gap:5px}.nav button{background:none;border:1px solid transparent;color:#fff;border-radius:6px;width:100%;text-align:left;display:flex;gap:10px;align-items:center;padding:11px 10px;font-weight:700}.nav button[aria-current="page"]{background:var(--gold);color:var(--navy)}.nav button:hover:not([aria-current="page"]){background:#ffffff17}.nav svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav-label{font-size:11px;color:#bccce1;margin:14px 10px 4px}main{margin-left:var(--side);padding:22px;max-width:1800px}h1{font-size:24px;margin:0 0 6px}h2{font-size:18px;margin:0 0 12px}p{margin:0 0 10px;color:#52657a}
+.hero{border-radius:10px;padding:22px;background:linear-gradient(125deg,#19283f,#233d58);color:#fff;border:1px solid #243c54;margin-bottom:15px}.hero h1{font-size:26px}.hero p{color:#d5e0ee}.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}.stat,.panel{border:1px solid var(--line);border-radius:9px;background:white;padding:17px;min-width:0}.stat strong{display:block;font-size:28px;line-height:1.2;margin-top:5px}.stat small{color:#52657a}.panel{margin:14px 0}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.spread{justify-content:space-between}.filters{margin-bottom:15px}.filters input,.filters select{min-width:0;padding:10px;border:1px solid #b8c6d5;border-radius:6px;background:white;color:var(--ink)}.filters input{flex:2 1 220px}.filters select{flex:1 1 155px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:12px}.material{border:1px solid var(--line);background:#fff;border-radius:8px;padding:14px;display:flex;flex-direction:column;min-width:0;gap:7px}.material h3{font-size:16px;line-height:1.35;margin:0;overflow-wrap:anywhere}.material p{margin:0;overflow-wrap:anywhere}.material .btn{width:100%;margin-top:auto;text-align:center}.meta{font-size:11px;line-height:1.4;color:#52657a}.tag{align-self:flex-start;display:inline-block;background:#e8eef6;color:#203b5a;border-radius:5px;padding:3px 8px;font-size:12px;font-weight:700}.role-edit{background:#f8edbd;color:#584400}.profile-list{display:grid;grid-template-columns:minmax(100px,180px) minmax(0,1fr);gap:10px;padding:0;margin:0}.profile-list dt{color:#52657a}.profile-list dd{margin:0;overflow-wrap:anywhere;font-weight:600}
+#portalFrame{position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff;z-index:20;visibility:hidden;pointer-events:none}#portalFrame.active{visibility:visible;pointer-events:auto}#boot{position:fixed;inset:0;z-index:30;background:#e9edf5;display:grid;place-items:center;padding:18px}#boot .panel{width:min(460px,100%);box-shadow:0 10px 28px #15213918;text-align:center}#boot .brand{color:#152139;font-size:25px}#boot .brand b{color:#8b6a0f}#boot p{margin:15px 0;overflow-wrap:anywhere}.spinner{width:35px;height:35px;border-radius:100%;border:4px solid #dce5f1;border-top-color:#b28d23;margin:18px auto;animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}#notice{color:#40536a;min-height:20px;overflow-wrap:anywhere}#notice.error{color:#a72727}
+@media(max-width:800px){:root{--head:0px}header{position:relative;padding:12px;align-items:flex-start;flex-wrap:wrap}.brand{font-size:18px}aside{position:static;width:auto;padding:7px 10px;border-top:1px solid #334459}.nav{display:flex;flex-wrap:wrap;gap:3px}.nav button{width:auto;padding:8px 9px}.nav-label{display:none}main{margin:0;padding:12px}.hero{padding:17px}.hero h1{font-size:22px}.stats{gap:6px}.stat{padding:10px}.stat strong{font-size:23px}.grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}.material{padding:12px}}@media(max-width:420px){.grid{grid-template-columns:1fr}.profile-list{grid-template-columns:100px minmax(0,1fr)}.header-actions{gap:5px}.btn{padding:8px 10px}.stat small{font-size:11px}}
+@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+</style>
+</head>
+<body>
+<div id="app" hidden>
+<header><div class="brand">PARAMED <b>REVENGE</b><small>AR &amp; 3D Mechanic Development</small></div><div class="header-actions"><span id="headerUser"></span><button id="refresh" class="btn">Segarkan</button><button id="logout" class="btn primary">Keluar</button></div></header>
+<aside><nav class="nav" aria-label="Navigasi">
+<div class="nav-label">NAVIGATION</div>
+<button type="button" data-page="home"><svg viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v10h-7v-6h-4v6H3z"/></svg>Dashboard</button>
+<button type="button" data-page="learning"><svg viewBox="0 0 24 24"><path d="M3 5h7a2 2 0 0 1 2 2v14a3 3 0 0 0-3-3H3zM21 5h-7a2 2 0 0 0-2 2v14a3 3 0 0 1 3-3h6z"/></svg>Learning Material</button>
+<div class="nav-label">ACCOUNT</div>
+<button type="button" data-page="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>Profil Saya</button>
+</nav></aside>
+<main>
+<p id="notice" role="status"></p>
+<section id="homePage">
+<div class="hero"><h1 id="welcome"></h1><p>Learning Material 3D interaktif · Data terhubung ke Google</p><button id="browse" class="btn primary">Buka Learning Material</button></div>
+<div class="stats"><div class="stat"><small>Materi dapat diakses</small><strong id="count">0</strong></div><div class="stat"><small>Kategori</small><strong id="catCount">0</strong></div><div class="stat"><small>Hak edit materi</small><strong id="edits">0</strong></div></div>
+<section class="panel"><div class="row spread"><h2>Learning Material</h2><button id="allMaterials" class="btn">Lihat semua</button></div><div id="homeGrid" class="grid"></div></section>
+</section>
+<section id="learningPage" hidden>
+<h1>Learning Material</h1><p>Pilih materi untuk membuka 3D Interactive Viewer.</p>
+<div class="panel"><div class="row filters"><input id="search" type="search" placeholder="Cari nama atau ID materi..." aria-label="Cari materi"><select id="category" aria-label="Kategori"><option value="">Semua kategori</option></select></div><p id="results"></p><div class="grid" id="materials"></div></div>
+</section>
+<section id="profilePage" hidden><h1>Profil Saya</h1><div class="panel"><dl id="profileList" class="profile-list"></dl></div></section>
+</main></div>
+<iframe id="portalFrame" title="PARAMED Google Login dan 3D Interactive Viewer" allow="fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>
+<div id="boot"><div class="panel"><div class="brand">PARAMED <b>REVENGE</b></div><div id="spinner" class="spinner"></div><p id="bootText" role="status">Menghubungkan portal Google...</p><button id="retry" class="btn primary" hidden>Coba lagi</button><p><a href="auth-h05.html" id="fallback" hidden>Kembali ke pengujian H0.5</a></p></div></div>
+<script>
+'use strict';
+const ENDPOINT='https://script.google.com/macros/s/AKfycbwm6YLeAsOJatAYmMDVjUMmV_hQXRyvumdtc9y_HD_wHQjYet2FUI5rA1ckPQk-vzEL/exec';
+const ORIGIN='https://paramedrevenge.github.io';
+const $=id=>document.getElementById(id),frame=$('portalFrame');
+let nonce='',peer=null,peerOrigin='',timer=null,connected=false,busy=false,currentPage='home',materials=[],user=null;
+function rand(n){return Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(16).padStart(2,'0')).join('');}
+function device(){
+ const k='paramed.github.dm.h05';let key=localStorage.getItem(k);
+ if(!/^[a-f0-9]{64}$/.test(key||'')){key=rand(32);localStorage.setItem(k,key);}
+ if(localStorage.getItem(k)!==key)throw Error('Penyimpanan browser tidak tersedia');
+ const ua=navigator.userAgent,os=['Android','iPhone','iPad','Windows','Macintosh','Linux'].find(x=>ua.includes(x))||'Browser';
+ const browser=['SamsungBrowser','Edg','OPR','Firefox','Chrome','Safari'].find(x=>ua.includes(x))||'Browser';
+ return {key,label:'GitHub • '+os+' • '+browser};
+}
+function trusted(origin){try{const u=new URL(origin);return u.protocol==='https:'&&!u.port&&(u.hostname==='script.googleusercontent.com'||u.hostname.endsWith('.script.googleusercontent.com')||u.hostname.endsWith('-script.googleusercontent.com'));}catch{return false;}}
+function fromFrame(source){try{let w=source;for(let i=0;i<8&&w&&w!==window;i++){if(w===frame.contentWindow)return true;const p=w.parent;if(p===w)return false;w=p;}}catch{}return false;}
+function send(type,extra={}){if(peer)peer.postMessage({type,nonce,...extra},peerOrigin);}
+function showBoot(message,error=false){$('boot').hidden=false;$('bootText').textContent=message;$('spinner').hidden=error;$('retry').hidden=!error;$('fallback').hidden=!error;}
+function hideBoot(){$('boot').hidden=true;}
+function showNotice(message,error=false){$('notice').textContent=message;$('notice').classList.toggle('error',error);}
+function setBusy(v){busy=v;$('refresh').disabled=v;$('logout').disabled=v;document.querySelectorAll('.open-material').forEach(b=>b.disabled=v);}
+function connect(){
+ if(location.origin!==ORIGIN){showBoot('Buka melalui GitHub Pages PARAMED.',true);return;}
+ try{device();}catch{showBoot('Aktifkan penyimpanan situs pada browser biasa.',true);return;}
+ clearTimeout(timer);peer=null;peerOrigin='';nonce=rand(16);connected=false;user=null;materials=[];$('app').hidden=true;frame.classList.remove('active');
+ showBoot('Menghubungkan portal Google...');frame.src=ENDPOINT+'?paramed_bridge=h06';
+ timer=setTimeout(()=>showBoot('Portal belum merespons. Pastikan deployment H0.5 sudah diperbarui ke H0.6.',true),90000);
+}
+function modeFrame(){frame.classList.add('active');$('app').hidden=true;hideBoot();}
+function modeApp(){frame.classList.remove('active');$('app').hidden=false;hideBoot();setBusy(false);}
+function categoryKey(v){return String(v||'Tanpa kategori').trim().replace(/\s+/g,' ').toLocaleUpperCase('id-ID')||'TANPA KATEGORI';}
+function categoryLabel(v){return categoryKey(v).toLocaleLowerCase('id-ID').replace(/(^|\s)\S/g,s=>s.toLocaleUpperCase('id-ID'));}
+function roleLabel(r){return r==='USER'?'Reader':r==='OWNER'?'Owner':r==='EDITOR'?'Editor':r||'User';}
+function navigate(page){currentPage=page;['home','learning','profile'].forEach(p=>$(p+'Page').hidden=p!==page);document.querySelectorAll('[data-page]').forEach(b=>{if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});window.scrollTo(0,0);}
+function openMaterial(m){
+ if(busy||!user)return;
+ if(!/^[A-Za-z0-9_-]{1,100}$/.test(m.contentId)){showNotice('ID materi tidak valid.',true);return;}
+ setBusy(true);modeFrame();send('H06_OPEN',{contentId:m.contentId});
+}
+function card(m){
+ const el=document.createElement('article');el.className='material';const id=document.createElement('div');id.className='meta';id.textContent=m.contentId;
+ const h=document.createElement('h3');h.textContent=m.name;const cat=document.createElement('p');cat.textContent=categoryLabel(m.category);const tag=document.createElement('span');tag.className='tag'+(m.permission==='EDIT'?' role-edit':'');tag.textContent=m.permission==='EDIT'?'Hak edit':'Akses belajar';
+ const b=document.createElement('button');b.type='button';b.className='btn primary open-material';b.textContent='Buka Materi 3D';b.onclick=()=>openMaterial(m);b.disabled=busy;el.append(id,h,cat,tag,b);return el;
+}
+function render(){
+ const q=$('search').value.trim().toLocaleLowerCase('id-ID'),c=$('category').value;
+ const items=materials.filter(m=>(!c||categoryKey(m.category)===c)&&[m.name,m.contentId,m.category].join(' ').toLocaleLowerCase('id-ID').includes(q));
+ $('materials').replaceChildren(...items.map(card));$('results').textContent=items.length+' materi ditemukan.';
+ $('homeGrid').replaceChildren(...materials.slice(0,8).map(card));
+ if(!materials.length)$('homeGrid').textContent='Belum ada materi yang tersedia untuk akun ini.';
+}
+function display(data){
+ if(!data||!data.user||!Array.isArray(data.content))return;
+ user=data.user;materials=data.content.filter(m=>m&&['VIEW','EDIT'].includes(m.permission)).map(m=>({name:String(m.name||m.contentId),contentId:String(m.contentId),category:String(m.category||''),permission:m.permission}));
+ const cats=[...new Set(materials.map(m=>categoryKey(m.category)))].sort();
+ $('headerUser').textContent=(user.name||user.username)+' · '+roleLabel(user.role);$('welcome').textContent='Selamat datang, '+(user.name||user.username);
+ $('count').textContent=materials.length;$('catCount').textContent=cats.length;$('edits').textContent=materials.filter(m=>m.permission==='EDIT').length;
+ const selected=$('category').value;$('category').replaceChildren(new Option('Semua kategori',''));cats.forEach(c=>$('category').append(new Option(categoryLabel(c),c)));if(cats.includes(selected))$('category').value=selected;
+ const profile=$('profileList');profile.replaceChildren();[['Nama',user.name],['Username',user.username],['Role',roleLabel(user.role)],['Site',user.site],['Department',user.department],['Job Position',user.jobPosition],['Detail Job Position',user.detailJobPosition]].forEach(([k,v])=>{let dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v||'–';profile.append(dt,dd)});
+ modeApp();navigate(currentPage);render();showNotice('Data Google terhubung.');
+}
+window.addEventListener('message',e=>{
+ if(!nonce||!e.data||!trusted(e.origin)||!fromFrame(e.source))return;const d=e.data;
+ if(d.type==='H06_READY'&&d.version==='H0.6'&&!peer){peer=e.source;peerOrigin=e.origin;try{send('H06_HELLO',{device:device()});}catch{showBoot('Penyimpanan browser tidak tersedia.',true);}return;}
+ if(e.source!==peer||e.origin!==peerOrigin||d.nonce!==nonce)return;
+ if(d.type==='H06_CONNECTED'){clearTimeout(timer);connected=true;modeFrame();return;}
+ if(!connected)return;
+ if(d.type==='H06_CATALOG')display(d.data);
+ else if(d.type==='H06_OPENING'||d.type==='H06_VIEWER'){modeFrame();if(d.type==='H06_VIEWER')setBusy(false);}
+ else if(d.type==='H06_RETURN'){modeApp();navigate('learning');render();}
+ else if(d.type==='H06_OPEN_FAILED'){modeApp();showNotice(d.message||'Viewer belum dapat dibuka.',true);navigate('learning');}
+ else if(d.type==='H06_SIGNED_OUT'){user=null;materials=[];$('headerUser').textContent='';$('profileList').replaceChildren();$('homeGrid').replaceChildren();$('materials').replaceChildren();currentPage='home';setBusy(false);modeFrame();}
+ else if(d.type==='H06_ERROR'){if(user){modeApp();showNotice(d.message,true);}else{showBoot(d.message||'Katalog gagal dimuat.',true);}}
+});
+$('retry').onclick=()=>{if(connected&&peer){hideBoot();modeFrame();send('H06_REFRESH');}else connect();};
+$('refresh').onclick=()=>{if(!busy&&user){setBusy(true);showNotice('Memuat ulang data Google...');send('H06_REFRESH');}};
+$('logout').onclick=()=>{if(!busy&&user){setBusy(true);send('H06_LOGOUT');}};
+$('search').oninput=render;$('category').onchange=render;$('browse').onclick=$('allMaterials').onclick=()=>navigate('learning');document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
+connect();
+</script>
+</body></html>
