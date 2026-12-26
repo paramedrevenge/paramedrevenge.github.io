@@ -6,7 +6,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#061521">
-    <title>PARAMED REVENGE · AR</title>
+    <title>PARAMED · AR</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -10042,6 +10042,17 @@
 #paramedXRPanel .arTop button{min-height:38px;font-size:12px;padding:6px 8px}
 #paramedXRPanel .arTop strong{flex:1 0 100%}
 
+/* AR PANEL R4: one local panel at a time, shared by individual and multiplayer AR. */
+#paramedXRPanel .arTop strong{flex:1 1 auto}
+#paramedXRPanel [data-nav]{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#paramedXRPanel [data-nav] button{min-width:0;padding:7px 2px;font-size:11px;min-height:44px}
+#paramedXRPanel .arPanelHeading{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}
+#paramedXRPanel [data-info-nav]{display:flex;gap:6px;margin-bottom:8px}
+#paramedXRPanel [data-pane] details>summary{cursor:pointer;padding:10px 0}
+#paramedXRPanel [data-controls]{max-height:48dvh}
+#paramedXRPanel[data-layout="landscape"] [data-controls]{flex:0 1 auto;min-height:0}
+#paramedXRPanel [data-multiplayer] #paramedMultiplayer{margin:0!important;padding:6px!important}
+
 </style>
 </head>
 
@@ -19691,7 +19702,7 @@ if (window.indexedDB) paramedModelCache.cleanup().catch(() => {});
 
 
 // AR bridge V1: only this fixed, owner-controlled Hosting origin may receive model bytes.
-const PARAMED_AR_URL='https://paramedrevenge.github.io/paramed-ar.html?v=h10-github-r2';
+const PARAMED_AR_URL='https://paramedrevenge.github.io/paramed-ar.html?v=h10-github-r3';
 let centralARBridgeCleanup=null;
 function installCentralARTrialButton(){}
 async function openCentralARTrial(){
@@ -19864,6 +19875,22 @@ function installARSettings(){}
     // AR is a presentation adapter. All component/feature math above is the portal engine.
 let paramedXR=null;
 let arBridge=null;
+// AR SESSION R2: bounded local session after the authenticated portal handoff.
+// Portal silence is not an explicit revocation. The one-hour deadline never renews.
+function createARSessionClock(wall=()=>Date.now(),mono=()=>performance.now()){
+ const duration=60*60*1000,staleAfter=120000;
+ let started=false,startWall=0,startMono=0,lastWall=0,lastMono=0;
+ const elapsed=(w,m)=>Math.max(0,wall()-w,mono()-m);
+ return {
+  start(){if(started)return;started=true;startWall=lastWall=wall();startMono=lastMono=mono();},
+  acknowledge(){if(started){lastWall=wall();lastMono=mono();}},
+  inspect(){
+   const used=started?elapsed(startWall,startMono):0;
+   return {started,expired:started&&used>=duration,stale:started&&elapsed(lastWall,lastMono)>staleAfter,remaining:Math.max(0,duration-used)};
+  }
+ };
+}
+
 async function initARCompanion(){
  state.token=null;
  finishInitialLoading();
@@ -19871,6 +19898,7 @@ async function initARCompanion(){
  bar.innerHTML='<strong>PARAMED · AR</strong><p role="status">Menghubungkan ke portal…</p><button id="arStart" disabled>Mulai AR</button><button id="arClose">Tutup</button><p class="arNote">Pengaturan mengikuti konfigurasi yang sudah disimpan di portal. Biarkan tab portal terbuka.</p>';
  document.body.appendChild(bar);
  const status=t=>bar.querySelector('[role=status]').textContent=t;
+ const notice=document.createElement('p');notice.className='arNote paramed-ar-session-notice';notice.textContent='AR Sesi R2 · batas 60 menit setelah akses disahkan.';bar.appendChild(notice);
  const params=new URLSearchParams(location.hash.slice(1)),channel=params.get('channel'),origin=params.get('portalOrigin');
  let valid = false;
  try {
@@ -19884,13 +19912,16 @@ async function initARCompanion(){
  $('arClose').onclick=()=>{window.close();status('Anda dapat menutup tab AR ini dan kembali ke portal.');};
  if(!parent||!valid||!/^[a-f0-9]{48}$/.test(channel||'')){status('Buka materi di portal PARAMED, kemudian tekan Buka AR.');return;}
  history.replaceState(null,'',location.pathname+location.search);
- let accepted=false,revoked=false,lastLease=Date.now(),readyTimer,deadline,leaseTimer;
+ let accepted=false,revoked=false,readyTimer,deadline,leaseTimer;
+ const sessionClock=createARSessionClock();
  const send=type=>{try{if(!parent.closed)parent.postMessage({type,channel},origin);}catch(e){}};
  const revoke=message=>{
   if(revoked)return;revoked=true;
+  ARMP.leave(true);
   clearInterval(readyTimer);clearInterval(leaseTimer);clearTimeout(deadline);
   window.removeEventListener('message',receive);
   $('arStart').disabled=true;status(message||'Akses AR dihentikan. Buka kembali melalui portal.');
+  updateAccessNotice();
   state.centralViewer.ready=false;
   if(paramedXR){const active=paramedXR;active.disabled=true;active.session.end().catch(()=>{});active.cleanup?.();}
   stopCentralF10();cancelCentralExplodeAnimation();pauseCentralWorkingPrinciple();
@@ -19899,27 +19930,50 @@ async function initARCompanion(){
   // Release private scene and GPU resources after the session teardown.
   disposeCentralViewer();
  };
- arBridge={get active(){return accepted&&!revoked;},revoke};
+ const checkLifetime=()=>{
+  if(revoked)return false;
+  if (accepted) {
+   const access = sessionClock.inspect();
+   if (access.expired) {
+    revoke('Sesi AR 60 menit selesai. Buka kembali melalui portal untuk melanjutkan.');
+    return false;
+   }
+   if (access.stale) {
+    revoke('Pemeriksaan akses terputus. Buka kembali melalui portal.');
+    return false;
+   }
+  }
+  return accepted;
+ };
+ arBridge={get active(){return checkLifetime();},revoke};
+ const updateAccessNotice=()=>{
+  const info=sessionClock.inspect();
+  const text=revoked?'Sesi AR dihentikan. Buka kembali melalui portal.':!info.started?'AR Sesi R2 · batas 60 menit setelah akses disahkan.':
+   'AR Sesi R2 · sisa '+Math.ceil(info.remaining/60000)+' menit'+(info.stale?' · Portal belum menjawab; sesi awal masih berlaku.':' · Akses portal terkonfirmasi.');
+  document.querySelectorAll('.paramed-ar-session-notice').forEach(el=>{if(el.textContent!==text)el.textContent=text;});
+ };
  const check=()=>{
   if(revoked)return;
   if(parent.closed)return revoke('Tab portal ditutup. Buka AR kembali melalui portal.');
-  if(Date.now()-lastLease>120000)return revoke('Pemeriksaan akses terputus. Kembali ke portal untuk membuka AR lagi.');
+  if(!checkLifetime())return;
+  updateAccessNotice();
   send('PARAMED_AR_CHECK');
  };
  async function receive(e){
   if(e.source!==parent||e.origin!==origin||e.data?.channel!==channel||revoked)return;
   const d=e.data;
   if(d.type==='PARAMED_AR_REVOKED'){revoke(d.message);return;}
-  if(d.type==='PARAMED_AR_LEASE'&&accepted){lastLease=Date.now();return;}
+  if(d.type==='PARAMED_AR_LEASE'&&accepted){if(!checkLifetime())return;sessionClock.acknowledge();updateAccessNotice();return;}
   if(d.type!=='PARAMED_AR_DATA'||accepted)return;
   if(!(d.model instanceof ArrayBuffer)||d.model.byteLength<20||!d.bootstrap?.success||typeof d.contentId!=='string'){status('Paket AR tidak valid. Buka ulang dari portal.');return;}
-  accepted=true;clearInterval(readyTimer);clearTimeout(deadline);lastLease=Date.now();
-  send('PARAMED_AR_RECEIVED');leaseTimer=setInterval(check,15000);check();
+  accepted=true;clearInterval(readyTimer);clearTimeout(deadline);sessionClock.start();
+  send('PARAMED_AR_RECEIVED');leaseTimer=setInterval(check,30000);check();
   try{
    bindCentralViewerEvents();showView('centralViewerView');document.body.classList.add('central-viewer-open');
    const v=state.centralViewer;v.contentId=d.contentId;v.data=d.bootstrap;v.data.canEdit=false;v.data.permission='VIEW';v.autoRotate=false;v.activeFeature='F01';
    applyCentralViewerHeader(v.data);renderCentralComponentList();renderCentralFeatureConfiguration();renderCentralProcedures();
    status('Memuat model dan konfigurasi dari portal…');
+   const mpModelHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',d.model)),n=>n.toString(16).padStart(2,'0')).join('');
    await initializeCentralThreeViewer(d.model);d.model=null;
    if(revoked){disposeCentralViewer();return;}
    v.ready=true;v.loading=false;v.controls.autoRotate=false;
@@ -19931,6 +19985,16 @@ async function initARCompanion(){
    $('arStart').disabled=!supported;
    status(supported?'Model siap. Tekan Mulai AR, lalu Letakkan di sini.':'Perangkat/browser ini belum mendukung WebXR AR. Gunakan perangkat Android yang mendukung AR.');
    $('arStart').onclick=startParamedXR;
+   try {
+    await ARMP.init(mpModelHash);
+   } catch (error) {
+    const hint = document.createElement('p');
+    hint.className = 'arNote';
+    hint.textContent = 'Multiplayer belum dapat disiapkan. Buka ulang AR dari portal.';
+    bar.appendChild(hint);
+    console.warn('Multiplayer init:', error);
+   }
+
   }catch(error){status('Gagal memuat AR: '+normalizeError(error));$('arStart').disabled=true;}
  }
  window.addEventListener('message',receive);
@@ -20040,42 +20104,50 @@ async function startParamedXR(){
  const v=state.centralViewer;if(paramedXR||!v.ready||!arBridge?.active)return;
  const button=$('arStart');button.disabled=true;
  const overlay=document.createElement('div');overlay.id='paramedXRPanel';
- overlay.innerHTML='<div class="arTop"><strong>PARAMED · AR</strong><button data-toggle>Kontrol</button><button data-layout-mode>Layout: Otomatis</button><button data-side>Kiri / kanan</button><button data-orientation>Ganti orientasi HP</button><button data-exit>Keluar AR</button></div><div data-controls><nav data-nav><button data-panel="features">Fitur</button><button data-panel="components">Komponen</button><button data-panel="data">Data</button></nav><p role="status">Mencari permukaan…</p><div class="arPlacement"><button data-place>Letakkan di sini</button><button data-again hidden>Tempatkan ulang</button><button data-turn>Putar 30°</button><button data-reset>Reset komponen</button></div><label>Ukuran <input data-size type="range" min="0.2" max="2" step="0.05" value="0.6"><output>0.60 m</output></label><div data-features></div><div data-feature-panels></div><div data-info></div></div>';
+ overlay.innerHTML='<div class="arTop"><strong>PARAMED · AR · Panel R4</strong><button data-exit>Keluar AR</button><nav data-nav><button data-panel="features">Fitur</button><button data-panel="control">Kontrol</button><button data-panel="info">Keterangan</button><button data-panel="multiplayer">Multiplayer</button></nav></div><div data-controls><div class="arPanelHeading"><strong data-panel-title>Kontrol</strong><button data-toggle aria-label="Tutup panel">Tutup panel</button></div><section data-pane="features"><div data-features></div></section><section data-pane="control"><p data-ar-status role="status">Mencari permukaan…</p><div class="arPlacement"><button data-place>Letakkan di sini</button><button data-again hidden>Tempatkan ulang</button><button data-turn>Putar 30°</button><button data-reset>Reset komponen</button></div><label>Ukuran <input data-size type="range" min="0.2" max="2" step="0.05" value="0.6"><output>0.60 m</output></label><div data-feature-panels></div><details><summary>Pengaturan tampilan</summary><button data-layout-mode>Layout: Otomatis</button><button data-side>Kiri / kanan</button><button data-orientation>Ganti orientasi HP</button></details></section><section data-pane="info"><nav data-info-nav><button data-detail="components">Komponen</button><button data-detail="data">Data teknis</button></nav><div data-info></div></section><section data-pane="multiplayer"><div data-multiplayer></div></section></div>';
  document.body.appendChild(overlay);
+ const sessionNotice=document.querySelector('#arLaunch .paramed-ar-session-notice');
+ if(sessionNotice){const copy=sessionNotice.cloneNode(true);copy.style.cssText='font-size:12px;color:#adc6d4;margin:6px 0';overlay.querySelector('[data-pane=control]').append(copy);}
+ ARMP.mount(overlay);
  const stopARLayout=installARPanelLayout(overlay);
- const q=s=>overlay.querySelector(s),status=t=>q('[role=status]').textContent=t;
+ const q=s=>overlay.querySelector(s),status=t=>q('[data-ar-status]').textContent=t;
  let session=null,rt=null;
  try{
   // requestSession stays in the click's activation, before any asynchronous work.
   session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test','local','dom-overlay'],domOverlay:{root:overlay}});
-  if(!arBridge.active){await session.end();stopARLayout();overlay.remove();return;}
+  if(!arBridge.active){await session.end();stopARLayout();ARMP.restore();overlay.remove();return;}
   const T=v.modules.THREE,renderer=v.renderer,camera=new T.PerspectiveCamera(60,1,.01,100);
   rt={session,overlay,closed:false,disabled:false,matrix:new T.Matrix4(),placed:false,hit:null,xrCamera:null};paramedXR=rt;
   const savedLocations=new Map();
   const remember=el=>{if(el&&!savedLocations.has(el))savedLocations.set(el,{parent:el.parentNode,next:el.nextSibling});};
   const featureIds={F08:'centralExplodeOverlay',F09:'centralSectionOverlay',F10:'centralF10ControlPanel',F11:'centralFreePracticeOverlay',F21:'centralWorkingOverlay'};
   ['centralFeatureToolbar','centralComponentPanel','centralDataPanel','centralProcedurePanel','centralF10ControlShow',...Object.values(featureIds)].forEach(id=>remember($(id)));
-  let mode='features';
+  let mode='control',detail='components';
   const showPanel=next=>{
-   mode=next;q('[data-features]').hidden=mode!=='features';q('[data-feature-panels]').hidden=mode!=='features';q('[data-info]').hidden=mode==='features';
-   $('centralComponentPanel').hidden=mode!=='components';$('centralDataPanel').hidden=mode!=='data';
-   q('[data-nav]').querySelectorAll('button').forEach(b=>b.classList.toggle('is-active',b.dataset.panel===mode));
-   if(mode==='components')syncSelectedComponentPanel(true);
+   if(next==='components'||next==='data'){detail=next;next='info';}
+   mode=next;q('[data-controls]').hidden=!mode;
+   overlay.querySelectorAll('[data-pane]').forEach(el=>el.hidden=el.dataset.pane!==mode);
+   $('centralComponentPanel').hidden=detail!=='components';$('centralDataPanel').hidden=detail!=='data';
+   q('[data-panel-title]').textContent=({features:'Pilih fitur',control:'Kontrol',info:'Keterangan',multiplayer:'Multiplayer'})[mode]||'';
+   q('[data-nav]').querySelectorAll('button').forEach(b=>{const selected=b.dataset.panel===mode;b.classList.toggle('is-active',selected);b.setAttribute('aria-expanded',String(selected));});
+   q('[data-info-nav]').querySelectorAll('button').forEach(b=>b.classList.toggle('is-active',b.dataset.detail===detail));
+   if(mode==='info'&&detail==='components')syncSelectedComponentPanel(true);
   };
   rt.mountPanels=()=>{
    q('[data-features]').appendChild($('centralFeatureToolbar'));
    Object.entries(featureIds).forEach(([feature,id])=>{const el=$(id);if(!el)return;remember(el);q('[data-feature-panels]').appendChild(el);el.dataset.arInactive=String(feature!==v.activeFeature);});
    const show=$('centralF10ControlShow');if(show){remember(show);q('[data-feature-panels]').appendChild(show);}
    ['centralComponentPanel','centralDataPanel'].forEach(id=>q('[data-info]').appendChild($(id)));
-   showPanel('features');
+   showPanel(mode);
   };
   rt.mountPanels();
-  const onFeature=()=>queueMicrotask(()=>{if(!rt.closed)rt.mountPanels();});
+  const onFeature=()=>queueMicrotask(()=>{if(!rt.closed){rt.mountPanels();showPanel('control');}});
   $('centralFeatureToolbar').addEventListener('click',onFeature);
-  const onComponent=()=>{if(mode==='components')requestAnimationFrame(()=>syncSelectedComponentPanel(true));};
+  const onComponent=()=>{if(mode==='info'&&detail==='components')requestAnimationFrame(()=>syncSelectedComponentPanel(true));};
   $('centralComponentList').addEventListener('click',onComponent);
-  q('[data-nav]').onclick=e=>{const b=e.target.closest('[data-panel]');if(b)showPanel(b.dataset.panel);};
-  q('[data-toggle]').onclick=()=>{q('[data-controls]').hidden=!q('[data-controls]').hidden;};
+  q('[data-nav]').onclick=e=>{const b=e.target.closest('[data-panel]');if(b)showPanel(mode===b.dataset.panel?'':b.dataset.panel);};
+  q('[data-toggle]').onclick=()=>showPanel('');
+  q('[data-info-nav]').onclick=e=>{const b=e.target.closest('[data-detail]');if(b)showPanel(b.dataset.detail);};
   q('[data-orientation]').onclick=async()=>{
    try{
     await session.end();
@@ -20122,7 +20194,7 @@ async function startParamedXR(){
    $('centralFeatureToolbar').removeEventListener('click',onFeature);$('centralComponentList').removeEventListener('click',onComponent);
    restoreCentralDataPanel();
    savedLocations.forEach((where,el)=>{if(where.next?.parentNode===where.parent)where.parent.insertBefore(el,where.next);else where.parent?.appendChild(el);el.hidden=false;delete el.dataset.arInactive;});
-   reticle.geometry.dispose();reticle.material.dispose();overlay.remove();document.body.classList.remove('in-paramed-xr');
+   reticle.geometry.dispose();reticle.material.dispose();ARMP.restore();overlay.remove();document.body.classList.remove('in-paramed-xr');
    v.camera=oldCamera;paramedXR=null;if(v.controls)v.controls.enabled=true;
    button.disabled=!arBridge?.active;resizeCentralViewer();
   };
@@ -20153,10 +20225,208 @@ async function startParamedXR(){
   status('Tekan Letakkan di sini satu kali, lalu arahkan HP ke meja atau lantai.');
  }catch(error){
   if(session)try{await session.end();}catch(e){}
-  stopARLayout();rt?.cleanup?.();if(paramedXR===rt)paramedXR=null;overlay.remove();button.disabled=!arBridge?.active;
+  stopARLayout();rt?.cleanup?.();if(paramedXR===rt)paramedXR=null;ARMP.restore();overlay.remove();button.disabled=!arBridge?.active;
   const message=$('arLaunch')?.querySelector('[role=status]');if(message)message.textContent='AR belum dapat dimulai: '+normalizeError(error);
  }
 }
+
+// PARAMED AR MULTIPLAYER PILOT R1 — isolated from single-user AR.
+const ARMP = (() => {
+ const cfg={apiKey:'AIzaSyDUfg9EIe_AQHdgRzDKUpedjkQrBjopCtU',authDomain:'paramed-revenge-ar.firebaseapp.com',databaseURL:'https://paramed-revenge-ar-default-rtdb.asia-southeast1.firebasedatabase.app',projectId:'paramed-revenge-ar',storageBucket:'paramed-revenge-ar.firebasestorage.app',messagingSenderId:'282516352117',appId:'1:282516352117:web:7a55a87a2207b10f2e1c3c'};
+ let sdk,db,uid,boot,box,home,room='',slot=null,data=null,online=false,applying=false,busy=false,dirty=false,sending=false,timer,expiryTimer,unsub,connectionUnsub,disconnect,offset=0,fingerprint='',lastPayload='',generation=0;
+ const v=()=>state.centralViewer;
+ const active=()=>!!room;
+ const mine=()=>online&&!!data&&!data.closed&&data.meta.expires>Date.now()+offset&&data.members?.[slot]?.uid===uid&&data.control.uid===uid;
+ const host=()=>data?.meta.host===uid;
+ const message=t=>{if(box)box.querySelector('[data-msg]').textContent=t;};
+ function allowed(){if(!active()||applying)return true;if(mine())return true;message('Mode pengamat. Tunggu instruktur memberikan kontrol; koneksi harus aktif.');return false;}
+ function capture(){return JSON.stringify({feature:v().activeFeature,explode:Number(v().explodeLevel||0),parts:Array.from(v().componentIndex,([id,e])=>e.root?[id,...e.root.position.toArray()]:null).filter(Boolean),selected:[...v().practiceSelected],focus:v().selectedComponentId||'',group:!!v().practiceGroupMode});}
+ function apply(payload){
+  if(!payload||payload===lastPayload)return;
+  const s=JSON.parse(payload),ids=new Set();
+  if(!['F01','F08','F11'].includes(s.feature)||!Number.isFinite(s.explode)||s.explode<0||s.explode>100)throw Error('Versi data sesi berbeda. Semua pengguna harus membuka ulang AR R5.');
+  if(!Array.isArray(s.parts)||s.parts.length!==[...v().componentIndex.values()].filter(e=>e.root).length||!Array.isArray(s.selected))throw Error('Data komponen sesi tidak cocok.');
+  for(const p of s.parts){if(!Array.isArray(p)||p.length!==4||ids.has(p[0])||!v().componentIndex.get(p[0])?.root||!p.slice(1).every(n=>Number.isFinite(n)&&Math.abs(n)<1e9))throw Error('Posisi komponen tidak valid.');ids.add(p[0]);}
+  if(s.selected.some(id=>!v().componentIndex.has(id))||(s.focus&&!v().componentIndex.has(s.focus)))throw Error('Pilihan komponen tidak valid.');
+  applying=true;
+  try{
+   cancelCentralExplodeAnimation();
+   if(v().activeFeature!==s.feature)setActiveCentralFeature(s.feature);
+   setCentralExplodeLevel(s.explode);
+   for(const [id,x,y,z] of s.parts)v().componentIndex.get(id).root.position.set(x,y,z);
+   v().practiceGroupMode=!!s.group;
+   // Update details first, then restore exact shared group selection.
+   if(s.focus){v().practiceGroupMode=false;selectCentralComponent(s.focus);}
+   else {v().selectedComponentId='';$('centralSelectionLabel')?.classList.add('is-hidden');}
+   v().practiceGroupMode=!!s.group;v().practiceSelected=new Set(s.selected);
+   const check=$('centralPracticeGroupMode');if(check)check.checked=!!s.group;
+   renderCentralPracticeSelection();
+   for(const axis of ['X','Y','Z']){const range=$('centralPractice'+axis),number=document.querySelector('[data-slider-number-for="centralPractice'+axis+'"]');if(number&&range){number.value=range.value;number.min=range.min;number.max=range.max;}}
+   applyCentralComponentAppearance();renderCentralComponentList();
+   lastPayload=payload;
+  }finally{applying=false;}
+ }
+ function changed(){if(!active()||applying||!mine())return;dirty=true;if(!timer)timer=setTimeout(flush,100);}
+ async function flush(){
+  timer=null;
+  if(sending||!dirty||!mine())return;
+  const currentRoom=room,gen=generation,epoch=data.control.epoch,payload=capture();dirty=false;sending=true;
+  if(payload.length>120000){sending=false;message('Model memiliki terlalu banyak data komponen untuk sesi uji.');return;}
+  try{await sdk.set(sdk.ref(db,`arRoomsV1/${currentRoom}/state`),{payload,epoch,by:uid});}
+  catch(e){if(gen===generation){dirty=false;lastPayload='';if(data?.state)apply(data.state.payload);message('Perubahan tidak tersimpan: '+e.message);}}
+  finally{sending=false;if(dirty)timer=setTimeout(flush,100);}
+ }
+ async function connect(){
+  if(boot)return boot;
+  boot=(async()=>{
+   const base='https://www.gstatic.com/firebasejs/12.6.0/';
+   const [a,b,c]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-database.js')]);
+   sdk=c;const app=a.getApps().find(x=>x.name==='paramed-ar-mp-r1')||a.initializeApp(cfg,'paramed-ar-mp-r1');
+   const auth=b.getAuth(app);await b.setPersistence(auth,b.inMemoryPersistence);
+   uid=(await b.signInAnonymously(auth)).user.uid;db=c.getDatabase(app);
+   c.onValue(c.ref(db,'.info/serverTimeOffset'),s=>offset=Number(s.val())||0);
+   await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Koneksi Firebase belum tersambung. Coba lagi.')),15000);const off=c.onValue(c.ref(db,'.info/connected'),s=>{if(s.val()){clearTimeout(timeout);off();resolve();}},reject);});
+  })();
+  try{return await boot;}catch(e){boot=null;throw e;}
+ }
+ function ref(path=''){return sdk.ref(db,`arRoomsV1/${room}${path?'/'+path:''}`);}
+ function render(){
+  if(!box)return;
+  box.querySelector('[data-entry]').hidden=active();box.querySelector('[data-session]').hidden=!active();
+  if(!active())return;
+  const label=box.querySelector('[data-summary]');
+  label.textContent=`Kode: ${room} · ${Object.keys(data?.members||{}).length}/6 · ${online?'Terhubung':'Koneksi terputus — kontrol terkunci'}`;
+  const list=box.querySelector('[data-roster]'),signature=JSON.stringify([data?.members,data?.control,online]);
+  if(list.dataset.signature!==signature){list.dataset.signature=signature;list.replaceChildren();
+  for(const [i,m] of Object.entries(data?.members||{})){
+   const row=document.createElement('div');row.style.margin='6px 0';
+   row.append(document.createTextNode(`${m.name}${m.uid===data.meta.host?' (Instruktur)':''}${m.uid===uid?' (Anda)':''} · ${m.online?'online':'offline'}${data.control.uid===m.uid?' · PENGENDALI':''} `));
+   if(host()&&m.uid!==uid&&m.uid!==data.control.uid&&m.online){const b=document.createElement('button');b.textContent='Berikan kontrol';b.disabled=!online;b.onclick=()=>run(()=>transfer(m.uid));row.append(b);}
+   if(host()&&i!=='0'){const b=document.createElement('button');b.textContent='Keluarkan';b.onclick=()=>run(async()=>{if(data.control.uid===m.uid)await transfer(uid);await sdk.remove(ref('members/'+i));});row.append(b);}
+   list.append(row);
+  }
+  }
+  box.querySelector('[data-reclaim]').hidden=!host();box.querySelector('[data-reclaim]').disabled=!online||!data||data.control.uid===uid;box.querySelector('[data-close]').hidden=!host();
+  box.querySelector('[data-reset-all]').disabled=!mine();
+  box.querySelector('[data-role]').textContent=mine()?'ANDA MENGENDALIKAN — gunakan Free Practice atau Exploded View.':(host()?'KONTROL DIBERIKAN KE PESERTA — tekan Tarik kembali kontrol untuk menghentikannya.':'PENGAMAT — tunggu instruktur memberikan kontrol.');
+  for(const id of ['centralPracticeX','centralPracticeY','centralPracticeZ','centralPracticeResetSelected','centralPracticeResetAll','centralPracticeGroupMode']){const el=$(id);if(el)el.disabled=!mine();}
+  document.querySelectorAll('#centralFreePracticeOverlay input,#centralFreePracticeOverlay button').forEach(el=>el.disabled=!mine());
+  for(const id of ['centralExplodeLevel','centralExplodeButton','centralAssembleButton']){const el=$(id);if(el)el.disabled=!mine();}
+  document.querySelectorAll('[data-slider-number-for=centralExplodeLevel]').forEach(el=>el.disabled=!mine());
+ }
+ async function transfer(next){
+  if(!online||!host())throw Error('Hanya instruktur yang terhubung dapat mengalihkan kontrol.');
+  if(next===data.control.uid)return;
+  const target=Object.values(data.members||{}).find(m=>m.uid===next);
+  if(next!==uid&&(!target||!target.online))throw Error('Peserta harus masih berada di sesi dan online.');
+  const result=await sdk.runTransaction(ref('control'),old=>old?{uid:next,epoch:old.epoch+1}:undefined,{applyLocally:false});
+  if(!result.committed)throw Error('Alih kontrol belum berhasil.');
+  message(next===uid?'Kontrol ditarik kembali oleh instruktur.':'Kontrol diberikan kepada '+target.name+'. Hanya instruktur yang dapat mengalihkannya kembali.');
+ }
+ async function enter(code,index){
+  room=code;slot=String(index);generation++;lastPayload='';
+  applying=true;try{resetCentralComponents();setActiveCentralFeature('F11');}finally{applying=false;}
+  unsub=sdk.onValue(ref(),snap=>{
+   const next=snap.val();
+   if(!next||next.closed||next.meta.expires<=Date.now()+offset||next.members?.[slot]?.uid!==uid){leave(false);message('Sesi berakhir atau Anda telah dikeluarkan.');return;}
+   const was=data?.control;data=next;
+   if(!was||was.epoch!==next.control.epoch||next.control.uid!==uid){dirty=false;clearTimeout(timer);timer=null;if(!was||was.epoch!==next.control.epoch){lastPayload='';cancelCentralExplodeAnimation();}try{apply(next.state.payload);}catch(e){leave(false);message(e.message);return;}}
+   render();
+  },e=>{leave(false);message('Sesi tidak dapat diakses: '+e.message);});
+  connectionUnsub=sdk.onValue(sdk.ref(db,'.info/connected'),async snap=>{
+   online=!!snap.val();render();if(!online)return;
+   const gen=generation;
+   try{
+    disconnect=sdk.onDisconnect(ref('members/'+slot+'/online'));await disconnect.set(false);
+    if(gen!==generation)return;
+    await sdk.set(ref('members/'+slot+'/online'),true);
+   }catch(e){if(gen===generation){online=false;render();message('Status koneksi gagal: '+e.message);}}
+  });
+  expiryTimer=setInterval(()=>{if(data&&data.meta.expires<=Date.now()+offset){leave(false);message('Sesi selesai (batas 4 jam). Buat sesi baru.');}},10000);
+  message('Sesi aktif. Tiap HP menempatkan model sendiri. Pilih Free Practice atau Exploded View melalui panel Fitur.');render();
+ }
+ async function create(){
+  const name=readName();await connect();
+  const code=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
+  resetCentralComponents();setActiveCentralFeature('F11');
+  const payload=capture();if(payload.length>120000)throw Error('Data model terlalu besar untuk sesi uji.');
+  const record={meta:{host:uid,model:fingerprint,expires:Date.now()+offset+4*3600000},closed:false,control:{uid,epoch:0},state:{payload,epoch:0,by:uid},members:{0:{uid,name,online:true}}};
+  const result=await sdk.runTransaction(sdk.ref(db,'arRoomsV1/'+code),old=>old?undefined:record,{applyLocally:false});
+  if(!result.committed)throw Error('Kode sesi sudah digunakan. Tekan Buat sesi lagi.');
+  data=null;await enter(code,0);
+ }
+ async function join(){
+  const name=readName(),code=box.querySelector('[data-code]').value.toUpperCase().replace(/[\s-]/g,'');
+  if(!/^[A-F0-9]{16}$/.test(code))throw Error('Masukkan kode sesi 16 karakter dari instruktur.');
+  await connect();const base=sdk.ref(db,'arRoomsV1/'+code),s=(await sdk.get(base)).val();
+  if(!s||s.closed)throw Error('Sesi tidak ditemukan atau sudah ditutup.');
+  if(s.meta.model!==fingerprint)throw Error('Model atau konfigurasi komponen berbeda. Buka materi dan versi yang sama dengan instruktur.');
+  for(let i=1;i<6;i++){
+   if(s.members?.[i])continue;
+   try{const result=await sdk.runTransaction(sdk.ref(db,`arRoomsV1/${code}/members/${i}`),old=>old?undefined:{uid,name,online:true},{applyLocally:false});if(result.committed){data=null;await enter(code,i);return;}}
+   catch(e){if(!/permission/i.test(e.message))throw e;}
+  }
+  throw Error('Sesi penuh (1 instruktur + 5 peserta), atau sesi telah berakhir.');
+ }
+ function leave(remove=true){
+  const oldRoom=room,oldSlot=slot,wasHost=host();generation++;room='';slot=null;online=false;dirty=false;clearTimeout(timer);clearInterval(expiryTimer);unsub?.();connectionUnsub?.();unsub=null;connectionUnsub=null;
+  if(remove&&oldRoom&&sdk){const path=`arRoomsV1/${oldRoom}/`+(wasHost?'closed':'members/'+oldSlot);(wasHost?sdk.set(sdk.ref(db,path),true):sdk.remove(sdk.ref(db,path))).catch(()=>{});}
+  disconnect?.cancel().catch(()=>{});disconnect=null;data=null;lastPayload='';
+  for(const id of ['centralPracticeX','centralPracticeY','centralPracticeZ','centralPracticeResetSelected','centralPracticeResetAll','centralPracticeGroupMode']){const el=$(id);if(el)el.disabled=false;}
+  document.querySelectorAll('#centralFreePracticeOverlay input,#centralFreePracticeOverlay button').forEach(el=>el.disabled=false);
+  for(const id of ['centralExplodeLevel','centralExplodeButton','centralAssembleButton']){const el=$(id);if(el)el.disabled=false;}
+  document.querySelectorAll('[data-slider-number-for=centralExplodeLevel]').forEach(el=>el.disabled=false);
+  render();
+ }
+ function readName(){const name=box.querySelector('[data-name]').value.trim();if(!name||name.length>60)throw Error('Isi nama tampilan (1–60 karakter).');return name;}
+ async function run(fn){if(busy)return;busy=true;message('Memproses…');try{await fn();}catch(e){message(e.message||String(e));}finally{busy=false;render();}}
+ async function init(hash){
+  const mapping=[...v().componentIndex].map(([id,e])=>[id,e.root?.name||'',e.root?.position.toArray()||[]]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(hash+'|MP-EXPLODE-R5|'+v().contentId+'|'+JSON.stringify(mapping)));
+  fingerprint=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+  home=$('arLaunch');box=document.createElement('details');box.id='paramedMultiplayer';
+  box.style.cssText='background:#102334;color:#fff;border:1px solid #e3b73f;border-radius:12px;padding:12px;margin:10px 0;font:14px/1.5 system-ui;max-width:100%;pointer-events:auto;overflow-wrap:anywhere';
+  box.innerHTML='<summary style="cursor:pointer;color:#ffd45a;font-weight:700">Multiplayer · Explode R5</summary><div data-entry><p>Free Practice + Exploded View · 1 instruktur + 5 peserta</p><label>Nama tampilan <input data-name maxlength="60" placeholder="Nama Anda"></label><button data-create>Buat sesi (instruktur)</button><label>Kode sesi <input data-code maxlength="24" placeholder="16 karakter"></label><button data-join>Gabung sesi</button><p>Nama sesi diisi manual; belum menjadi identitas penilaian terverifikasi.</p></div><div data-session hidden><strong data-summary></strong><button data-copy>Salin kode</button><p data-role></p><div data-roster></div><button data-reclaim hidden>Tarik kembali kontrol</button><button data-reset-all>Reset semua posisi</button><button data-leave>Keluar sesi</button><button data-close hidden>Tutup sesi</button></div><p data-msg role="status" aria-live="polite">AR biasa tetap tersedia tanpa bergabung ke sesi.</p>';
+  box.querySelectorAll('input').forEach(e=>e.style.cssText='display:block;width:100%;box-sizing:border-box;padding:10px;margin:6px 0;color:#fff;background:#081724;border:1px solid #8196a9');
+  box.querySelectorAll('button').forEach(e=>e.style.cssText='min-height:40px;margin:4px;padding:8px;color:#101820;background:#ffd45a;border:0;border-radius:6px');
+  home.append(box);
+  const on=(s,f)=>box.querySelector(s).onclick=()=>run(f);
+  on('[data-create]',create);on('[data-join]',join);on('[data-reclaim]',()=>transfer(uid));
+  on('[data-copy]',async()=>{await navigator.clipboard.writeText(room);message('Kode disalin. Bagikan hanya kepada peserta sesi.');});
+  on('[data-reset-all]',()=>{if(allowed())resetCentralComponents();});
+  on('[data-leave]',()=>{leave(true);message('Keluar dari sesi. AR biasa dapat digunakan kembali.');});
+  on('[data-close]',async()=>{if(host())await sdk.set(ref('closed'),true);});
+  box.addEventListener('beforexrselect',e=>e.preventDefault());
+  // Capture prevents observer-only visibility/group operations changing shared selection.
+  document.addEventListener('change',e=>{if(active()&&e.target.id==='centralPracticeGroupMode'){if(!allowed()){e.stopImmediatePropagation();e.preventDefault();e.target.checked=!!v().practiceGroupMode;}else queueMicrotask(changed);}},true);
+ }
+ function mount(overlay){if(box){(overlay.querySelector('[data-multiplayer]')||overlay.querySelector('[data-controls]')).prepend(box);box.open=true;}}
+ function restore(){if(box&&home)home.append(box);}
+ return {init,mount,restore,active,allowed,changed,leave,get applying(){return applying;}};
+})();
+
+// Wrap only the mutation entry points; original implementations run unchanged in single mode.
+const mpSelect=selectCentralComponent;
+selectCentralComponent=function(...args){if(!ARMP.allowed())return;const r=mpSelect(...args);ARMP.changed();return r;};
+const mpMove=updateCentralPracticeMovement;
+updateCentralPracticeMovement=function(...args){if(!ARMP.allowed())return;const r=mpMove(...args);ARMP.changed();return r;};
+const mpResetOne=resetCentralPracticeSelected;
+resetCentralPracticeSelected=function(...args){if(!ARMP.allowed())return;const r=mpResetOne(...args);ARMP.changed();return r;};
+const mpResetAll=resetCentralPracticeAll;
+resetCentralPracticeAll=function(...args){if(!ARMP.allowed())return;const r=mpResetAll(...args);ARMP.changed();return r;};
+const mpReset=resetCentralComponents;
+resetCentralComponents=function(...args){if(ARMP.active()&&!ARMP.applying){if(!ARMP.allowed())return;cancelCentralExplodeAnimation();if(state.centralViewer.activeFeature==='F08')return setCentralExplodeLevel(0);return resetCentralPracticeAll();}return mpReset(...args);};
+const mpFeature=setActiveCentralFeature;
+setActiveCentralFeature=function(...args){
+ if(ARMP.active()&&!ARMP.applying){if(!ARMP.allowed()||!['F01','F08','F11'].includes(String(args[0]).toUpperCase()))return;cancelCentralExplodeAnimation();}
+ const r=mpFeature(...args);ARMP.changed();return r;
+};
+const mpExplodeLevel=setCentralExplodeLevel;
+setCentralExplodeLevel=function(...args){if(!ARMP.allowed()){cancelCentralExplodeAnimation();syncCentralExplodeControls();return;}const r=mpExplodeLevel(...args);ARMP.changed();return r;};
+const mpExplodeAnimate=animateCentralExplodeTo;
+animateCentralExplodeTo=function(...args){if(!ARMP.allowed())return;return mpExplodeAnimate(...args);};
+const mpVisibility=toggleCentralComponentVisibility;
+toggleCentralComponentVisibility=function(...args){if(ARMP.active())return;return mpVisibility(...args);};
 
 return { init: initARCompanion };
   })();
