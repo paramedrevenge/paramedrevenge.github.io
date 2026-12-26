@@ -19702,7 +19702,7 @@ if (window.indexedDB) paramedModelCache.cleanup().catch(() => {});
 
 
 // AR bridge V1: only this fixed, owner-controlled Hosting origin may receive model bytes.
-const PARAMED_AR_URL='https://paramedrevenge.github.io/paramed-ar.html?v=h10-github-r3';
+const PARAMED_AR_URL='https://paramedrevenge.github.io/paramed-ar.html?v=h10-github-r4';
 let centralARBridgeCleanup=null;
 function installCentralARTrialButton(){}
 async function openCentralARTrial(){
@@ -19878,7 +19878,9 @@ let arBridge=null;
 // AR SESSION R2: bounded local session after the authenticated portal handoff.
 // Portal silence is not an explicit revocation. The one-hour deadline never renews.
 function createARSessionClock(wall=()=>Date.now(),mono=()=>performance.now()){
- const duration=60*60*1000,staleAfter=120000;
+ const duration = 60 * 60 * 1000;
+ const warnAfter = 2 * 60 * 1000;
+ const pauseAfter = 5 * 60 * 1000;
  let started=false,startWall=0,startMono=0,lastWall=0,lastMono=0;
  const elapsed=(w,m)=>Math.max(0,wall()-w,mono()-m);
  return {
@@ -19886,7 +19888,8 @@ function createARSessionClock(wall=()=>Date.now(),mono=()=>performance.now()){
   acknowledge(){if(started){lastWall=wall();lastMono=mono();}},
   inspect(){
    const used=started?elapsed(startWall,startMono):0;
-   return {started,expired:started&&used>=duration,stale:started&&elapsed(lastWall,lastMono)>staleAfter,remaining:Math.max(0,duration-used)};
+   const silence = started ? elapsed(lastWall, lastMono) : 0;
+   return {started,expired:started&&used>=duration,warning:silence>=warnAfter,stale:silence>=pauseAfter,remaining:Math.max(0,duration-used)};
   }
  };
 }
@@ -19895,7 +19898,7 @@ async function initARCompanion(){
  state.token=null;
  finishInitialLoading();
  const bar=document.createElement('main');bar.id='arLaunch';
- bar.innerHTML='<strong>PARAMED · AR</strong><p role="status">Menghubungkan ke portal…</p><button id="arStart" disabled>Mulai AR</button><button id="arClose">Tutup</button><p class="arNote">Pengaturan mengikuti konfigurasi yang sudah disimpan di portal. Biarkan tab portal terbuka.</p>';
+ bar.innerHTML='<strong>PARAMED · AR</strong><p role="status">Menghubungkan ke portal…</p><button id="arStart" disabled>Mulai AR</button><button id="arClose">Tutup</button><p class="arNote">Pengaturan mengikuti konfigurasi yang sudah disimpan di portal. Untuk memulai sesi baru, buka kembali model dari portal.</p>';
  document.body.appendChild(bar);
  const status=t=>bar.querySelector('[role=status]').textContent=t;
  const notice=document.createElement('p');notice.className='arNote paramed-ar-session-notice';notice.textContent='AR Sesi R2 · batas 60 menit setelah akses disahkan.';bar.appendChild(notice);
@@ -19912,7 +19915,17 @@ async function initARCompanion(){
  $('arClose').onclick=()=>{window.close();status('Anda dapat menutup tab AR ini dan kembali ke portal.');};
  if(!parent||!valid||!/^[a-f0-9]{48}$/.test(channel||'')){status('Buka materi di portal PARAMED, kemudian tekan Buka AR.');return;}
  history.replaceState(null,'',location.pathname+location.search);
- let accepted=false,revoked=false,readyTimer,deadline,leaseTimer;
+ let accepted=false,revoked=false,paused=false,canStartXR=false,readyTimer,deadline,leaseTimer;
+ let directLease = null;
+ let stopDirectCheck = null;
+ let directDeadline = 0;
+ const monotonicNow = () => performance.now();
+ const reconnect = document.createElement('button');
+ reconnect.type = 'button';
+ reconnect.textContent = 'Periksa ulang akses';
+ reconnect.hidden = true;
+ reconnect.onclick = () => { if (!revoked) { status('Memeriksa akses. Jika belum tersambung, buka sebentar tab portal lalu kembali ke sini.'); send('PARAMED_AR_CHECK'); } };
+ notice.before(reconnect);
  const sessionClock=createARSessionClock();
  const send=type=>{try{if(!parent.closed)parent.postMessage({type,channel},origin);}catch(e){}};
  const revoke=message=>{
@@ -19920,7 +19933,9 @@ async function initARCompanion(){
   ARMP.leave(true);
   clearInterval(readyTimer);clearInterval(leaseTimer);clearTimeout(deadline);
   window.removeEventListener('message',receive);
-  $('arStart').disabled=true;status(message||'Akses AR dihentikan. Buka kembali melalui portal.');
+  stopDirectCheck?.();
+  directLease = null;
+  $('arStart').disabled=true;reconnect.hidden=true;status(message||'Akses AR dihentikan. Buka kembali melalui portal.');
   updateAccessNotice();
   state.centralViewer.ready=false;
   if(paramedXR){const active=paramedXR;active.disabled=true;active.session.end().catch(()=>{});active.cleanup?.();}
@@ -19930,44 +19945,160 @@ async function initARCompanion(){
   // Release private scene and GPU resources after the session teardown.
   disposeCentralViewer();
  };
- const checkLifetime=()=>{
-  if(revoked)return false;
-  if (accepted) {
-   const access = sessionClock.inspect();
-   if (access.expired) {
-    revoke('Sesi AR 60 menit selesai. Buka kembali melalui portal untuk melanjutkan.');
-    return false;
-   }
-   if (access.stale) {
-    revoke('Pemeriksaan akses terputus. Buka kembali melalui portal.');
-    return false;
-   }
+ const checkLifetime = () => {
+  if (!accepted || revoked) return false;
+  if (!directLease && parent.closed) {
+   revoke('Tab portal ditutup. Buka AR kembali melalui portal.');
+   return false;
   }
-  return accepted;
+  if (sessionClock.inspect().expired || (directLease &&
+      (Date.now() >= directLease.expiresAt || monotonicNow() >= directDeadline))) {
+   revoke('Sesi AR 60 menit selesai. Buka kembali melalui portal untuk melanjutkan.');
+   return false;
+  }
+  return true;
  };
- arBridge={get active(){return checkLifetime();},revoke};
- const updateAccessNotice=()=>{
-  const info=sessionClock.inspect();
-  const text=revoked?'Sesi AR dihentikan. Buka kembali melalui portal.':!info.started?'AR Sesi R2 · batas 60 menit setelah akses disahkan.':
-   'AR Sesi R2 · sisa '+Math.ceil(info.remaining/60000)+' menit'+(info.stale?' · Portal belum menjawab; sesi awal masih berlaku.':' · Akses portal terkonfirmasi.');
-  document.querySelectorAll('.paramed-ar-session-notice').forEach(el=>{if(el.textContent!==text)el.textContent=text;});
+ const pauseForAccess = () => {
+  if (paused || revoked) return;
+  paused = true;
+  ARMP.leave(true);
+  $('arStart').disabled = true;
+  reconnect.hidden = false;
+  status('AR dijeda. Buka sebentar tab portal, kembali ke AR, lalu tekan Periksa ulang akses. Model tetap tersedia.');
+  const xr = paramedXR;
+  if (xr) {
+   xr.disabled = true;
+   xr.session.end().catch(() => xr.cleanup?.());
+  }
  };
- const check=()=>{
-  if(revoked)return;
-  if(parent.closed)return revoke('Tab portal ditutup. Buka AR kembali melalui portal.');
-  if(!checkLifetime())return;
+ arBridge = {
+  get active() {
+   if (!checkLifetime()) return false;
+   if (!directLease && sessionClock.inspect().stale) pauseForAccess();
+   return !paused;
+  },
+  get paused() { return paused; },
+  revoke
+ };
+ const updateAccessNotice = () => {
+  const info = sessionClock.inspect();
+  const remaining = 'Sisa ' + Math.ceil(info.remaining / 60000) + ' menit';
+  const text = revoked ? 'Sesi AR dihentikan.' :
+   !info.started ? 'Batas 60 menit sejak akses AR disahkan.' :
+   directLease && info.warning ? remaining + ' · Server belum merespons. Izin sesi masih berlaku.' :
+   paused ? remaining + ' · Menunggu konfirmasi portal.' :
+   info.warning ? remaining + ' · Respons portal terlambat.' :
+   remaining + ' · Akses portal terkonfirmasi.';
+  document.querySelectorAll('.paramed-ar-session-notice').forEach(el => { if (el.textContent !== text) el.textContent = text; });
+ };
+ const check = () => {
+  if (!checkLifetime()) return;
+  if (!directLease && sessionClock.inspect().stale) pauseForAccess();
   updateAccessNotice();
-  send('PARAMED_AR_CHECK');
+  if (directLease) requestDirectCheck();
+  else send('PARAMED_AR_CHECK');
  };
+ function trustedAppsScriptOrigin(value) {
+  try {
+   const u = new URL(value);
+   return u.origin === value && u.protocol === 'https:' && !u.port &&
+    (u.hostname === 'script.google.com' || u.hostname === 'script.googleusercontent.com' ||
+     u.hostname.endsWith('.script.googleusercontent.com') || u.hostname.endsWith('-script.googleusercontent.com'));
+  } catch (_) { return false; }
+ }
+ function fromCheckFrame(source, frame) {
+  try {
+   for (let win = source, depth = 0; win && win !== window && depth < 8; depth++) {
+    if (win === frame.contentWindow) return true;
+    const next = win.parent;
+    if (next === win) break;
+    win = next;
+   }
+  } catch (_) {}
+  return false;
+ }
+ function requestDirectCheck() {
+  if (stopDirectCheck || !directLease || revoked) return;
+  const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+  const frame = document.createElement('iframe');
+  frame.name = 'paramed-ar-validation-' + requestId;
+  frame.hidden = true;
+  frame.title = 'Validasi izin AR';
+  const form = document.createElement('form');
+  form.hidden = true;
+  form.method = 'POST';
+  form.target = frame.name;
+  form.action = 'https://script.google.com/macros/s/AKfycbwm6YLeAsOJatAYmMDVjUMmV_hQXRyvumdtc9y_HD_wHQjYet2FUI5rA1ckPQk-vzEL/exec';
+  for (const [name,value] of Object.entries({paramed_ar:'check-v1',requestId,ticket:directLease.ticket})) {
+   const input = document.createElement('input');
+   input.type = 'hidden';
+   input.name = name;
+   input.value = value;
+   form.appendChild(input);
+  }
+  let timeout;
+  const stop = () => {
+   window.removeEventListener('message', onResult);
+   clearTimeout(timeout);
+   form.remove();
+   frame.remove();
+   stopDirectCheck = null;
+  };
+  const onResult = event => {
+   const data = event.data;
+   if (data?.type !== 'PARAMED_AR_DIRECT_RESULT' || data.requestId !== requestId ||
+       !trustedAppsScriptOrigin(event.origin) || !fromCheckFrame(event.source, frame)) return;
+   stop();
+   if (!checkLifetime()) return;
+   if (data.result === 'allowed') {
+    sessionClock.acknowledge();
+    updateAccessNotice();
+   } else if (data.result === 'expired') {
+    revoke('Batas waktu sesi AR tercapai. Buka kembali melalui portal.');
+   } else if (data.result === 'login' || data.result === 'denied') {
+    revoke('Akses AR atau sesi login sudah tidak berlaku.');
+   }
+  };
+  stopDirectCheck = stop;
+  window.addEventListener('message', onResult);
+  timeout = setTimeout(stop, 20000);
+  try {
+   document.body.append(frame, form);
+   form.submit();
+   form.remove();
+  } catch (_) { stop(); }
+ }
  async function receive(e){
-  if(e.source!==parent||e.origin!==origin||e.data?.channel!==channel||revoked)return;
+  if(directLease||e.source!==parent||e.origin!==origin||e.data?.channel!==channel||revoked)return;
   const d=e.data;
   if(d.type==='PARAMED_AR_REVOKED'){revoke(d.message);return;}
-  if(d.type==='PARAMED_AR_LEASE'&&accepted){if(!checkLifetime())return;sessionClock.acknowledge();updateAccessNotice();return;}
+  if (d.type === 'PARAMED_AR_LEASE' && accepted) {
+   if (!checkLifetime()) return;
+   sessionClock.acknowledge();
+   if (paused) {
+    paused = false;
+    reconnect.hidden = true;
+    $('arStart').disabled = !canStartXR;
+    status(canStartXR ? 'Akses kembali aktif. Tekan Mulai AR untuk melanjutkan dengan model yang sama.' : 'Akses kembali aktif. Model sedang disiapkan.');
+   }
+   updateAccessNotice();
+   return;
+  }
   if(d.type!=='PARAMED_AR_DATA'||accepted)return;
   if(!(d.model instanceof ArrayBuffer)||d.model.byteLength<20||!d.bootstrap?.success||typeof d.contentId!=='string'){status('Paket AR tidak valid. Buka ulang dari portal.');return;}
+  if (d.lease) {
+   const remaining = Number(d.lease.expiresAt) - Date.now();
+   if (!/^[a-f0-9]{64}$/.test(d.lease.ticket || '') || !Number.isFinite(remaining) || remaining <= 0) {
+    revoke('Izin sesi AR tidak valid. Buka kembali melalui portal.');
+    return;
+   }
+   directLease = {ticket:d.lease.ticket,expiresAt:d.lease.expiresAt};
+   directDeadline = monotonicNow() + Math.min(remaining, 60 * 60 * 1000);
+  }
   accepted=true;clearInterval(readyTimer);clearTimeout(deadline);sessionClock.start();
-  send('PARAMED_AR_RECEIVED');leaseTimer=setInterval(check,30000);check();
+  send('PARAMED_AR_RECEIVED');
+  if (directLease) window.removeEventListener('message', receive);
+  leaseTimer=setInterval(check,30000);check();
   try{
    bindCentralViewerEvents();showView('centralViewerView');document.body.classList.add('central-viewer-open');
    const v=state.centralViewer;v.contentId=d.contentId;v.data=d.bootstrap;v.data.canEdit=false;v.data.permission='VIEW';v.autoRotate=false;v.activeFeature='F01';
@@ -19982,8 +20113,9 @@ async function initARCompanion(){
    $('centralViewerLoading').classList.add('is-hidden');setActiveCentralFeature('F01');
    const supported=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar');
    if(revoked)return;
-   $('arStart').disabled=!supported;
-   status(supported?'Model siap. Tekan Mulai AR, lalu Letakkan di sini.':'Perangkat/browser ini belum mendukung WebXR AR. Gunakan perangkat Android yang mendukung AR.');
+   canStartXR = supported;
+   $('arStart').disabled = !supported || paused;
+   if (!paused) status(supported?'Model siap. Tekan Mulai AR, lalu Letakkan di sini.':'Perangkat/browser ini belum mendukung WebXR AR. Gunakan perangkat Android yang mendukung AR.');
    $('arStart').onclick=startParamedXR;
    try {
     await ARMP.init(mpModelHash);
@@ -20196,7 +20328,12 @@ async function startParamedXR(){
    savedLocations.forEach((where,el)=>{if(where.next?.parentNode===where.parent)where.parent.insertBefore(el,where.next);else where.parent?.appendChild(el);el.hidden=false;delete el.dataset.arInactive;});
    reticle.geometry.dispose();reticle.material.dispose();ARMP.restore();overlay.remove();document.body.classList.remove('in-paramed-xr');
    v.camera=oldCamera;paramedXR=null;if(v.controls)v.controls.enabled=true;
-   button.disabled=!arBridge?.active;resizeCentralViewer();
+   button.disabled=!arBridge?.active;
+   if (!button.disabled) {
+    const label = $('arLaunch')?.querySelector('[role=status]');
+    if (label) label.textContent = rt.endReason || 'Sesi kamera berakhir. Tekan Mulai AR untuk melanjutkan.';
+   }
+   resizeCentralViewer();
   };
   session.addEventListener('end',rt.cleanup,{once:true});
   cancelAnimationFrame(v.animationFrame);v.animationFrame=0;v.controls.enabled=false;v.controls.autoRotate=false;
@@ -20208,7 +20345,7 @@ async function startParamedXR(){
   renderer.setAnimationLoop((time,frame)=>{
    if(rt.closed||rt.disabled)return;
    try{
-    if(!arBridge.active){session.end();return;}
+    if(!arBridge.active)return;
     updateCentralWorkingPrinciple();
     reticle.visible=false;
     if(frame&&!rt.placed){const ref=renderer.xr.getReferenceSpace();const hits=ref?frame.getHitTestResults(hit):[];const pose=hits[0]?.getPose(ref);if(pose){reticle.matrix.fromArray(pose.transform.matrix);reticle.visible=true;}}
@@ -20220,7 +20357,7 @@ async function startParamedXR(){
      renderARScene(rt,camera);
     }else renderer.render(scanScene,camera);
     rt.xrCamera=renderer.xr.getCamera();
-   }catch(error){status('AR dihentikan: '+normalizeError(error));session.end().catch(()=>rt.cleanup());}
+   }catch(error){rt.endReason='Kamera AR berhenti: '+normalizeError(error);status(rt.endReason);session.end().catch(()=>rt.cleanup());}
   });
   status('Tekan Letakkan di sini satu kali, lalu arahkan HP ke meja atau lantai.');
  }catch(error){
@@ -20379,7 +20516,7 @@ const ARMP = (() => {
   render();
  }
  function readName(){const name=box.querySelector('[data-name]').value.trim();if(!name||name.length>60)throw Error('Isi nama tampilan (1–60 karakter).');return name;}
- async function run(fn){if(busy)return;busy=true;message('Memproses…');try{await fn();}catch(e){message(e.message||String(e));}finally{busy=false;render();}}
+ async function run(fn){if(!arBridge?.active){message('Akses AR belum aktif. Sambungkan kembali ke portal.');return;}if(busy)return;busy=true;message('Memproses…');try{await fn();}catch(e){message(e.message||String(e));}finally{busy=false;render();}}
  async function init(hash){
   const mapping=[...v().componentIndex].map(([id,e])=>[id,e.root?.name||'',e.root?.position.toArray()||[]]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(hash+'|MP-EXPLODE-R5|'+v().contentId+'|'+JSON.stringify(mapping)));
