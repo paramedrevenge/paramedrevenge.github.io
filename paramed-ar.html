@@ -20559,8 +20559,8 @@ const ARMP = (() => {
    try{
     const r=await arBridge.multiplayerAccess('status');
     if(current!==generation)return;
-    if(r.status!=='approved'||r.revision!==roomRevision||r.grant!==grantRevision){
-     leave(false);message(mpMessages[r.status]||'Izin Multiplayer berubah. Buka sesi baru setelah disetujui.');
+    if(r.enabled===false||r.status!=='approved'||r.revision!==roomRevision||r.grant!==grantRevision){
+     leave(false);message(r.enabled===false?mpMessages.disabled:mpMessages[r.status]||'Izin Multiplayer berubah. Buka sesi baru setelah disetujui.');
     }
    }catch(_){
     if(current===generation){leave(false);message('Izin Multiplayer belum dapat diverifikasi. AR biasa tetap tersedia.');}
@@ -20615,9 +20615,24 @@ const ARMP = (() => {
   const request=document.createElement('button');request.textContent='Minta akses ke Owner';
   const status=document.createElement('button');status.textContent='Cek persetujuan';
   request.type=status.type='button';
-  box.querySelector('[data-entry]').prepend(request,status);
+  const feedback=box.querySelector('[data-msg]');
+  feedback.style.cssText='padding:9px 12px;margin:8px 0;background:#081724;border:1px solid #587181;border-radius:8px;color:#fff';
+  feedback.textContent='Tekan Cek persetujuan untuk melihat status akun.';
+  box.querySelector('[data-entry]').prepend(request,status,feedback);
+  const entry=box.querySelector('[data-entry]');
+  const session=box.querySelector('[data-session]');
+  function placeFeedback(){
+   if(active()){if(feedback.parentNode!==session)session.prepend(feedback);}
+   else if(feedback.parentNode!==entry)status.after(feedback);
+  }
+  new MutationObserver(placeFeedback).observe(entry,{attributes:true,attributeFilter:['hidden']});
   request.onclick=()=>run(async()=>{const r=await arBridge.multiplayerAccess('request');message(mpMessages[r.status]||'Akun sudah disetujui.');});
-  status.onclick=()=>run(async()=>{const r=await arBridge.multiplayerAccess('status');message(mpMessages[r.status]||'Akun disetujui. Buat atau gabung ruang.');});
+  status.onclick=()=>run(async()=>{
+   const r=await arBridge.multiplayerAccess('status');
+   const approvals={approved:'Disetujui oleh Owner.',pending:'Menunggu persetujuan Owner.',denied:'Akses ditolak atau dicabut oleh Owner.',unrequested:'Belum ada permintaan. Tekan Minta akses ke Owner.'};
+   const approval=approvals[r.status];
+   message(approval ? approval+(r.enabled===false?' Multiplayer masih nonaktif.':r.enabled===true&&r.status==='approved'?' Anda bisa membuat atau bergabung ke sesi.':'') : mpMessages[r.status]||'Status persetujuan belum dapat diperiksa.');
+  });
   on('[data-create]',create);on('[data-join]',join);on('[data-reclaim]',()=>transfer(uid));
   on('[data-copy]',async()=>{await navigator.clipboard.writeText(room);message('Kode disalin. Bagikan hanya kepada peserta sesi.');});
   on('[data-reset-all]',()=>{if(allowed())resetCentralComponents();});
