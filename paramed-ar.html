@@ -19992,7 +19992,36 @@ async function initARCompanion(){
    xr.session.end().catch(() => xr.cleanup?.());
   }
  };
+ function multiplayerAccess(action) {
+  return new Promise((resolve,reject)=>{
+   if (!directLease || !checkLifetime()) return reject(Error('Buka ulang AR melalui portal PARAMED.'));
+   const requestId=crypto.randomUUID().replace(/-/g,'');
+   const frame=document.createElement('iframe');
+   frame.hidden=true;frame.name='paramed-mp-'+requestId;frame.title='Persetujuan AR Multiplayer';
+   const form=document.createElement('form');
+   form.hidden=true;form.method='POST';form.target=frame.name;
+   form.action='https://script.google.com/macros/s/AKfycbwm6YLeAsOJatAYmMDVjUMmV_hQXRyvumdtc9y_HD_wHQjYet2FUI5rA1ckPQk-vzEL/exec';
+   for(const [name,value] of Object.entries({paramed_ar:'multiplayer-v1',requestId,ticket:directLease.ticket,action})){
+    const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;form.append(input);
+   }
+   function finish(error,result){
+    clearTimeout(timer);window.removeEventListener('message',receiveMP);frame.remove();form.remove();
+    if(error)reject(error);else resolve(result);
+   }
+   function receiveMP(event){
+    const data=event.data;
+    if(data?.type!=='PARAMED_AR_MP_RESULT'||data.requestId!==requestId||
+       !trustedAppsScriptOrigin(event.origin)||!fromCheckFrame(event.source,frame))return;
+    if(!data.result?.status)return finish(Error('Persetujuan Multiplayer belum dapat diperiksa.'));
+    finish(null,data.result);
+   }
+   const timer=setTimeout(()=>finish(Error('Server persetujuan Multiplayer belum merespons.')),20000);
+   window.addEventListener('message',receiveMP);
+   try{document.body.append(frame,form);form.submit();form.remove();}catch(error){finish(error);}
+  });
+ }
  arBridge = {
+  multiplayerAccess,
   get active() {
    if (!checkLifetime()) return false;
    if (!directLease && sessionClock.inspect().stale) pauseForAccess();
@@ -20445,24 +20474,31 @@ const ARMP = (() => {
   if(sending||!dirty||!mine())return;
   const currentRoom=room,gen=generation,epoch=data.control.epoch,payload=capture();dirty=false;sending=true;
   if(payload.length>120000){sending=false;message('Model memiliki terlalu banyak data komponen untuk sesi uji.');return;}
-  try{await sdk.set(sdk.ref(db,`arRoomsV1/${currentRoom}/state`),{payload,epoch,by:uid});}
+  try{await sdk.set(sdk.ref(db,`arRoomsV2/${currentRoom}/state`),{payload,epoch,by:uid});}
   catch(e){if(gen===generation){dirty=false;lastPayload='';if(data?.state)apply(data.state.payload);message('Perubahan tidak tersimpan: '+e.message);}}
   finally{sending=false;if(dirty)timer=setTimeout(flush,100);}
  }
+ const mpMessages={disabled:'Multiplayer dinonaktifkan oleh Owner.',pending:'Permintaan menunggu persetujuan Owner.',denied:'Akses Multiplayer ditolak atau dicabut oleh Owner.',unrequested:'Kirim permintaan akses ke Owner terlebih dahulu.',session:'Buka ulang AR dari portal PARAMED.'};
+ let roomRevision='',grantRevision='',modelScope='',accessCheckPending=false;
  async function connect(){
   if(boot)return boot;
   boot=(async()=>{
    const base='https://www.gstatic.com/firebasejs/12.6.0/';
    const [a,b,c]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-database.js')]);
    sdk=c;const app=a.getApps().find(x=>x.name==='paramed-ar-mp-r1')||a.initializeApp(cfg,'paramed-ar-mp-r1');
+   const grant=await arBridge.multiplayerAccess('connect');
+   if(!grant.customToken)throw Error(mpMessages[grant.status]||'Akses Multiplayer belum tersedia.');
+   roomRevision=grant.revision;grantRevision=grant.grant;modelScope=grant.modelScope;
    const auth=b.getAuth(app);await b.setPersistence(auth,b.inMemoryPersistence);
-   uid=(await b.signInAnonymously(auth)).user.uid;db=c.getDatabase(app);
+   uid=(await b.signInWithCustomToken(auth,grant.customToken)).user.uid;
+   if(db)return;
+   db=c.getDatabase(app);
    c.onValue(c.ref(db,'.info/serverTimeOffset'),s=>offset=Number(s.val())||0);
    await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Koneksi Firebase belum tersambung. Coba lagi.')),15000);const off=c.onValue(c.ref(db,'.info/connected'),s=>{if(s.val()){clearTimeout(timeout);off();resolve();}},reject);});
   })();
-  try{return await boot;}catch(e){boot=null;throw e;}
+  try{return await boot;}finally{boot=null;}
  }
- function ref(path=''){return sdk.ref(db,`arRoomsV1/${room}${path?'/'+path:''}`);}
+ function ref(path=''){return sdk.ref(db,`arRoomsV2/${room}${path?'/'+path:''}`);}
  function render(){
   if(!box)return;
   box.querySelector('[data-entry]').hidden=active();box.querySelector('[data-session]').hidden=!active();
@@ -20505,7 +20541,7 @@ const ARMP = (() => {
    const was=data?.control;data=next;
    if(!was||was.epoch!==next.control.epoch||next.control.uid!==uid){dirty=false;clearTimeout(timer);timer=null;if(!was||was.epoch!==next.control.epoch){lastPayload='';cancelCentralExplodeAnimation();}try{apply(next.state.payload);}catch(e){leave(false);message(e.message);return;}}
    render();
-  },e=>{leave(false);message('Sesi tidak dapat diakses: '+e.message);});
+  },e=>{leave(false);boot=null;message('Akses sesi berakhir. Cek persetujuan Owner sebelum membuka sesi baru.');});
   connectionUnsub=sdk.onValue(sdk.ref(db,'.info/connected'),async snap=>{
    online=!!snap.val();render();if(!online)return;
    const gen=generation;
@@ -20515,7 +20551,21 @@ const ARMP = (() => {
     await sdk.set(ref('members/'+slot+'/online'),true);
    }catch(e){if(gen===generation){online=false;render();message('Status koneksi gagal: '+e.message);}}
   });
-  expiryTimer=setInterval(()=>{if(data&&data.meta.expires<=Date.now()+offset){leave(false);message('Sesi selesai (batas 4 jam). Buat sesi baru.');}},10000);
+  expiryTimer=setInterval(async()=>{
+   if(!active())return;
+   if(data?.meta.expires<=Date.now()+offset){leave(false);message('Sesi selesai (batas 60 menit).');return;}
+   if(accessCheckPending)return;
+   const current=generation;accessCheckPending=true;
+   try{
+    const r=await arBridge.multiplayerAccess('status');
+    if(current!==generation)return;
+    if(r.status!=='approved'||r.revision!==roomRevision||r.grant!==grantRevision){
+     leave(false);message(mpMessages[r.status]||'Izin Multiplayer berubah. Buka sesi baru setelah disetujui.');
+    }
+   }catch(_){
+    if(current===generation){leave(false);message('Izin Multiplayer belum dapat diverifikasi. AR biasa tetap tersedia.');}
+   }finally{accessCheckPending=false;}
+  },30000);
   message('Sesi aktif. Tiap HP menempatkan model sendiri. Pilih Free Practice atau Exploded View melalui panel Fitur.');render();
  }
  async function create(){
@@ -20523,27 +20573,25 @@ const ARMP = (() => {
   const code=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
   resetCentralComponents();setActiveCentralFeature('F11');
   const payload=capture();if(payload.length>120000)throw Error('Data model terlalu besar untuk sesi uji.');
-  const record={meta:{host:uid,model:fingerprint,expires:Date.now()+offset+4*3600000},closed:false,control:{uid,epoch:0},state:{payload,epoch:0,by:uid},members:{0:{uid,name,online:true}}};
-  const result=await sdk.runTransaction(sdk.ref(db,'arRoomsV1/'+code),old=>old?undefined:record,{applyLocally:false});
-  if(!result.committed)throw Error('Kode sesi sudah digunakan. Tekan Buat sesi lagi.');
+  const record={meta:{host:uid,model:fingerprint,scope:modelScope,revision:roomRevision,expires:Date.now()+offset+3600000},closed:false,control:{uid,epoch:0},state:{payload,epoch:0,by:uid},members:{0:{uid,name,online:true}}};
+  await sdk.set(sdk.ref(db,'arRoomsV2/'+code),record);
   data=null;await enter(code,0);
  }
  async function join(){
   const name=readName(),code=box.querySelector('[data-code]').value.toUpperCase().replace(/[\s-]/g,'');
   if(!/^[A-F0-9]{16}$/.test(code))throw Error('Masukkan kode sesi 16 karakter dari instruktur.');
-  await connect();const base=sdk.ref(db,'arRoomsV1/'+code),s=(await sdk.get(base)).val();
-  if(!s||s.closed)throw Error('Sesi tidak ditemukan atau sudah ditutup.');
-  if(s.meta.model!==fingerprint)throw Error('Model atau konfigurasi komponen berbeda. Buka materi dan versi yang sama dengan instruktur.');
+  await connect();const s=(await sdk.get(sdk.ref(db,'arRoomsV2/'+code+'/meta'))).val();
+  if(!s)throw Error('Sesi tidak ditemukan atau sudah ditutup.');
+  if(s.model!==fingerprint)throw Error('Model atau konfigurasi komponen berbeda. Buka materi dan versi yang sama dengan instruktur.');
   for(let i=1;i<6;i++){
-   if(s.members?.[i])continue;
-   try{const result=await sdk.runTransaction(sdk.ref(db,`arRoomsV1/${code}/members/${i}`),old=>old?undefined:{uid,name,online:true},{applyLocally:false});if(result.committed){data=null;await enter(code,i);return;}}
+   try{await sdk.set(sdk.ref(db,`arRoomsV2/${code}/members/${i}`),{uid,name,online:true});data=null;await enter(code,i);return;}
    catch(e){if(!/permission/i.test(e.message))throw e;}
   }
   throw Error('Sesi penuh (1 instruktur + 5 peserta), atau sesi telah berakhir.');
  }
  function leave(remove=true){
   const oldRoom=room,oldSlot=slot,wasHost=host();generation++;room='';slot=null;online=false;dirty=false;clearTimeout(timer);clearInterval(expiryTimer);unsub?.();connectionUnsub?.();unsub=null;connectionUnsub=null;
-  if(remove&&oldRoom&&sdk){const path=`arRoomsV1/${oldRoom}/`+(wasHost?'closed':'members/'+oldSlot);(wasHost?sdk.set(sdk.ref(db,path),true):sdk.remove(sdk.ref(db,path))).catch(()=>{});}
+  if(remove&&oldRoom&&sdk){const path=`arRoomsV2/${oldRoom}/`+(wasHost?'closed':'members/'+oldSlot);(wasHost?sdk.set(sdk.ref(db,path),true):sdk.remove(sdk.ref(db,path))).catch(()=>{});}
   disconnect?.cancel().catch(()=>{});disconnect=null;data=null;lastPayload='';
   for(const id of ['centralPracticeX','centralPracticeY','centralPracticeZ','centralPracticeResetSelected','centralPracticeResetAll','centralPracticeGroupMode']){const el=$(id);if(el)el.disabled=false;}
   document.querySelectorAll('#centralFreePracticeOverlay input,#centralFreePracticeOverlay button').forEach(el=>el.disabled=false);
@@ -20564,6 +20612,12 @@ const ARMP = (() => {
   box.querySelectorAll('button').forEach(e=>e.style.cssText='min-height:40px;margin:4px;padding:8px;color:#101820;background:#ffd45a;border:0;border-radius:6px');
   home.append(box);
   const on=(s,f)=>box.querySelector(s).onclick=()=>run(f);
+  const request=document.createElement('button');request.textContent='Minta akses ke Owner';
+  const status=document.createElement('button');status.textContent='Cek persetujuan';
+  request.type=status.type='button';
+  box.querySelector('[data-entry]').prepend(request,status);
+  request.onclick=()=>run(async()=>{const r=await arBridge.multiplayerAccess('request');message(mpMessages[r.status]||'Akun sudah disetujui.');});
+  status.onclick=()=>run(async()=>{const r=await arBridge.multiplayerAccess('status');message(mpMessages[r.status]||'Akun disetujui. Buat atau gabung ruang.');});
   on('[data-create]',create);on('[data-join]',join);on('[data-reclaim]',()=>transfer(uid));
   on('[data-copy]',async()=>{await navigator.clipboard.writeText(room);message('Kode disalin. Bagikan hanya kepada peserta sesi.');});
   on('[data-reset-all]',()=>{if(allowed())resetCentralComponents();});
